@@ -72,7 +72,14 @@ type SiteSpec struct {
 	SSL          bool     `json:"ssl"`
 	ForceHTTPS   bool     `json:"forceHttps"`
 	HSTS         bool     `json:"hsts"`
-	Kind         string   `json:"kind"`
+	// Kind: "static" | "php" | "proxy".
+	Kind string `json:"kind"`
+	// SPA: static sitelerde bilinmeyen yolları index.html'e yönlendirir (React/Vue derlemeleri).
+	SPA bool `json:"spa,omitempty"`
+	// ProxyPort: "proxy" türünde uygulamanın 127.0.0.1 üzerindeki portu.
+	ProxyPort int `json:"proxyPort,omitempty"`
+	// MaxBodyMB: istek gövdesi sınırı (yükleme boyutu). 0 = 64.
+	MaxBodyMB int `json:"maxBodyMb,omitempty"`
 }
 
 // Validate, site tanımını sistem yapılandırmasına göre doğrular.
@@ -93,8 +100,29 @@ func (s *SiteSpec) Validate(siteRoots []string) error {
 	if s.Kind == "" {
 		s.Kind = "static"
 	}
-	if s.Kind != "static" {
+	switch s.Kind {
+	case "static", "php":
+		if s.ProxyPort != 0 {
+			return errors.New("proxyPort yalnızca proxy türünde kullanılabilir")
+		}
+	case "proxy":
+		if s.ProxyPort < 1024 || s.ProxyPort > 65535 {
+			return errors.New("proxyPort 1024-65535 arasında olmalı")
+		}
+		if s.SPA {
+			return errors.New("spa yalnızca static türünde kullanılabilir")
+		}
+	default:
 		return fmt.Errorf("desteklenmeyen site türü: %q", s.Kind)
+	}
+	if s.Kind == "php" && s.SPA {
+		return errors.New("spa yalnızca static türünde kullanılabilir")
+	}
+	if s.MaxBodyMB == 0 {
+		s.MaxBodyMB = 64
+	}
+	if s.MaxBodyMB < 1 || s.MaxBodyMB > 4096 {
+		return errors.New("maxBodyMb 1-4096 arasında olmalı")
 	}
 	if _, err := RootFor(siteRoots, s.Name, s.RootPath); err != nil {
 		return err

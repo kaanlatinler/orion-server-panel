@@ -17,6 +17,7 @@ type templateData struct {
 	LogDir         string
 	CertDir        string
 	IPv6           bool
+	PHPSocket      string
 }
 
 var siteTmpl = template.Must(template.New("site").Parse(Marker + `
@@ -78,17 +79,56 @@ server {
 {{- end}}
 {{define "body"}}
 {{- if .Enabled}}
-    root {{.DocumentRoot}};
-    index index.html index.htm;
+    client_max_body_size {{.MaxBodyMB}}m;
     charset utf-8;
-
-    location / {
-        try_files $uri $uri/ =404;
-    }
 
     location ~ /\.(?!well-known) {
         deny all;
     }
+{{- if eq .Kind "proxy"}}
+
+    location / {
+        proxy_pass http://127.0.0.1:{{.ProxyPort}};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $orion_connection_upgrade;
+        proxy_read_timeout 300s;
+        proxy_buffering on;
+    }
+{{- else if eq .Kind "php"}}
+    root {{.DocumentRoot}};
+    index index.php index.html index.htm;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \.php$ {
+        try_files $uri =404;
+        fastcgi_split_path_info ^(.+\.php)(/.+)$;
+        fastcgi_pass unix:{{.PHPSocket}};
+        fastcgi_index index.php;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
+        fastcgi_read_timeout 300s;
+    }
+{{- else}}
+    root {{.DocumentRoot}};
+    index index.html index.htm;
+
+    location / {
+{{- if .SPA}}
+        try_files $uri $uri/ /index.html;
+{{- else}}
+        try_files $uri $uri/ =404;
+{{- end}}
+    }
+{{- end}}
 {{- else}}
     # Site panelden devre dışı bırakıldı.
     location / {
@@ -101,7 +141,7 @@ server {
 
 // RenderNginx, doğrulanmış bir site tanımından Nginx yapılandırması üretir.
 // Çağırmadan önce spec.Validate çağrılmalıdır; burada değerler yalnızca güvenli karakterler içerir.
-func RenderNginx(spec SiteSpec, acmeRoot, letsEncryptDir string, ipv6 bool) (string, error) {
+func RenderNginx(spec SiteSpec, acmeRoot, letsEncryptDir string, ipv6 bool, phpSocket string) (string, error) {
 	data := templateData{
 		SiteSpec:       spec,
 		ServerNameList: strings.Join(spec.ServerNames, " "),
@@ -109,6 +149,7 @@ func RenderNginx(spec SiteSpec, acmeRoot, letsEncryptDir string, ipv6 bool) (str
 		LogDir:         filepath.Join(spec.RootPath, "logs"),
 		CertDir:        filepath.Join(letsEncryptDir, "live", spec.Name),
 		IPv6:           ipv6,
+		PHPSocket:      phpSocket,
 	}
 	var buf bytes.Buffer
 	if err := siteTmpl.Execute(&buf, data); err != nil {
@@ -116,3 +157,11 @@ func RenderNginx(spec SiteSpec, acmeRoot, letsEncryptDir string, ipv6 bool) (str
 	}
 	return buf.String(), nil
 }
+
+// commonConf, tüm Orion sitelerinin paylaştığı http düzeyindeki tanımlardır (conf.d altına yazılır).
+const commonConf = Marker + `
+map $http_upgrade $orion_connection_upgrade {
+    default upgrade;
+    ''      '';
+}
+`

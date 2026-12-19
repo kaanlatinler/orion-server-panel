@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AuditStatus, Certificate, Prisma, SiteStatus } from '@prisma/client';
+import { Application, AuditStatus, Certificate, Prisma, SiteStatus, Website, WebsiteType } from '@prisma/client';
 import { AgentClient } from '../agent/agent.client';
 import type { PrecheckResult, SiteSpec } from '../agent/agent.types';
 import { AuditService } from '../audit/audit.service';
@@ -26,6 +26,7 @@ export interface SiteRecord {
   forceHttps: boolean;
   hsts: boolean;
   certificate: Certificate | null;
+  website: (Website & { application: Application | null }) | null;
 }
 
 export interface SitePatch {
@@ -53,6 +54,23 @@ export function hasIssuedCert(cert: Certificate | null | undefined): boolean {
   return !!cert?.issuedAt;
 }
 
+/** Web sitesi türüne göre Nginx site türü. Web sitesi yoksa static. */
+export function siteKindSpec(w: SiteRecord['website']): Pick<SiteSpec, 'kind' | 'spa' | 'proxyPort' | 'maxBodyMb'> {
+  if (!w) return { kind: 'static' };
+  switch (w.type) {
+    case WebsiteType.PHP: {
+      const settings = (w.phpSettings ?? {}) as { uploadMaxMb?: number };
+      return { kind: 'php', maxBodyMb: settings.uploadMaxMb ?? 64 };
+    }
+    case WebsiteType.NODE:
+    case WebsiteType.PYTHON:
+      if (!w.application) return { kind: 'static' };
+      return { kind: 'proxy', proxyPort: w.application.port, maxBodyMb: 100 };
+    default:
+      return { kind: 'static', spa: w.spa };
+  }
+}
+
 @Injectable()
 export class SitesService {
   constructor(
@@ -65,7 +83,7 @@ export class SitesService {
 
   async load(kind: SiteKind, id: string): Promise<SiteRecord> {
     if (kind === 'domain') {
-      const d = await this.prisma.domain.findUnique({ where: { id }, include: { certificate: true } });
+      const d = await this.prisma.domain.findUnique({ where: { id }, include: { certificate: true, website: { include: { application: true } } } });
       if (!d) throw new AppError('NOT_FOUND', 'Alan adı bulunamadı.');
       return {
         kind,
@@ -79,9 +97,10 @@ export class SitesService {
         forceHttps: d.forceHttps,
         hsts: d.hsts,
         certificate: d.certificate,
+        website: d.website,
       };
     }
-    const s = await this.prisma.subdomain.findUnique({ where: { id }, include: { certificate: true, domain: { select: { name: true } } } });
+    const s = await this.prisma.subdomain.findUnique({ where: { id }, include: { certificate: true, website: { include: { application: true } }, domain: { select: { name: true } } } });
     if (!s) throw new AppError('NOT_FOUND', 'Alt alan adı bulunamadı.');
     return {
       kind,
@@ -95,6 +114,7 @@ export class SitesService {
       forceHttps: s.forceHttps,
       hsts: s.hsts,
       certificate: s.certificate,
+      website: s.website,
     };
   }
 
@@ -109,8 +129,15 @@ export class SitesService {
       ssl,
       forceHttps: ssl && (patch.forceHttps ?? site.forceHttps),
       hsts: ssl && (patch.hsts ?? site.hsts),
-      kind: 'static',
+      ...siteKindSpec(site.website),
     };
+  }
+
+  /** Sitenin uygulama servisini ve PHP havuzunu kaldırır (dosyalara dokunmaz). */
+  async teardownWebsite(site: SiteRecord): Promise<void> {
+    if (!site.website) return;
+    if (site.website.application) await this.agent.call('app.remove', { name: site.hostname });
+    if (site.website.type === WebsiteType.PHP) await this.agent.call('php.pool.remove', { name: site.hostname });
   }
 
   /** Belirtilen site için yalnızca DB alanlarını günceller. */

@@ -10,5 +10,6 @@ import { SubdomainsService } from './subdomains.service';
 @Module({
   controllers: [HostingController, DomainsController, SubdomainsController, SslController],
   providers: [KeyedLock, ServerAddressService, SitesService, DomainsService, SubdomainsService, SslService],
+  exports: [SitesService, KeyedLock],
 })
 export class HostingModule {}

@@ -102,6 +102,7 @@ export interface SiteBase {
   updatedAt: string;
   technology: string;
   certificate: CertificateInfo | null;
+  website: { id: string; type: 'STATIC' | 'PHP' | 'NODE' | 'PYTHON'; status: SiteStatus; source: 'UPLOAD' | 'GIT' } | null;
 }
 
 export interface SubdomainItem extends SiteBase {
@@ -157,4 +158,146 @@ export interface SslSettings {
   email: string;
   staging: boolean;
   autoRenew: boolean;
+}
+
+// ---------------------------------------------------------------- Faz 3: web siteleri
+export type WebsiteType = 'STATIC' | 'PHP' | 'NODE' | 'PYTHON';
+export type SourceType = 'UPLOAD' | 'GIT';
+export type AppStatus = 'STOPPED' | 'RUNNING' | 'CRASHED' | 'UNKNOWN';
+export type DeployStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+
+export interface PhpSettings {
+  memoryLimitMb: number;
+  uploadMaxMb: number;
+  maxExecutionTime: number;
+  maxChildren: number;
+  displayErrors: boolean;
+}
+
+export interface WebsiteItem {
+  id: string;
+  hostname: string;
+  displayName: string;
+  type: WebsiteType;
+  source: SourceType;
+  status: SiteStatus;
+  lastError: string | null;
+  lastDeployAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  site: {
+    kind: SiteKind;
+    id: string;
+    status: SiteStatus;
+    sslStatus: SslStatus;
+    rootPath: string;
+    documentRoot: string;
+    relativeDocumentRoot: string;
+    https: boolean;
+  };
+  appDir: string;
+  appPath: string;
+  spa: boolean;
+  phpVersion: string | null;
+  phpSettings: PhpSettings | null;
+  laravel: boolean;
+  nodeRuntime: string | null;
+  installDeps: boolean;
+  buildCommands: string;
+  envCount: number;
+  application: {
+    runtimeId: string;
+    port: number;
+    startCommand: string;
+    serviceName: string;
+    configured: boolean;
+    status: AppStatus;
+  } | null;
+  git: {
+    url: string;
+    branch: string;
+    username: string | null;
+    hasToken: boolean;
+    lastCommit: string | null;
+    lastCommitMessage: string | null;
+  } | null;
+}
+
+export interface WebsiteCandidate {
+  kind: SiteKind;
+  id: string;
+  hostname: string;
+  displayName: string;
+  relativeDocumentRoot: string;
+  status: SiteStatus;
+}
+
+export interface DeploymentItem {
+  id: string;
+  status: DeployStatus;
+  trigger: string;
+  commit: string | null;
+  commitMessage: string | null;
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+}
+
+export interface DeploymentDetail extends DeploymentItem {
+  log: string | null;
+}
+
+export interface RuntimeInfo {
+  id: string;
+  kind: 'node' | 'python';
+  version: string;
+  label: string;
+  binDir: string;
+  managed: boolean;
+}
+
+export interface PhpVersionInfo {
+  version: string;
+  service: string;
+  running: boolean;
+}
+
+export interface AppLiveStatus {
+  unit: string;
+  exists: boolean;
+  activeState: string;
+  subState: string;
+  mainPid: number;
+  since?: string;
+  memoryBytes: number;
+  restarts: number;
+  enabled: boolean;
+  status: AppStatus;
+  port: number;
+}
+
+export interface ApplicationItem {
+  websiteId: string;
+  hostname: string;
+  displayName: string;
+  type: WebsiteType;
+  runtimeId: string;
+  port: number;
+  startCommand: string;
+  serviceName: string;
+  configured: boolean;
+  status: AppStatus;
+  live: AppLiveStatus | null;
+  error: string | null;
+}
+
+export interface JobStatus {
+  id: string;
+  kind: string;
+  state: 'running' | 'succeeded' | 'failed';
+  log: string;
+  nextOffset: number;
+  error?: string;
+  result?: unknown;
 }

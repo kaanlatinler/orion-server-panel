@@ -90,7 +90,92 @@ export interface SiteSpec {
   ssl: boolean;
   forceHttps: boolean;
   hsts: boolean;
-  kind: 'static';
+  kind: 'static' | 'php' | 'proxy';
+  spa?: boolean;
+  proxyPort?: number;
+  maxBodyMb?: number;
+}
+
+export interface PhpSettings {
+  memoryLimitMb: number;
+  uploadMaxMb: number;
+  maxExecutionTime: number;
+  maxChildren: number;
+  displayErrors: boolean;
+}
+
+export interface PhpVersion {
+  version: string;
+  service: string;
+  running: boolean;
+}
+
+export interface RuntimeInfo {
+  id: string;
+  kind: 'node' | 'python';
+  version: string;
+  label: string;
+  binDir: string;
+  managed: boolean;
+}
+
+export interface AppSpec {
+  name: string;
+  rootPath: string;
+  appDir: string;
+  runtime: string;
+  command: string[];
+  port: number;
+  env: Record<string, string>;
+  restart: boolean;
+}
+
+export interface AppStatusInfo {
+  unit: string;
+  exists: boolean;
+  activeState: string;
+  subState: string;
+  mainPid: number;
+  since?: string;
+  memoryBytes: number;
+  restarts: number;
+  enabled: boolean;
+}
+
+export interface DeployParams {
+  name: string;
+  rootPath: string;
+  appDir: string;
+  runtime: string;
+  nodeRuntime: string;
+  git: { url: string; branch: string; username?: string; token?: string } | null;
+  install: { composer: boolean; npm: boolean; pip: boolean };
+  buildCommands: string[][];
+  env: Record<string, string>;
+  restartApp: boolean;
+}
+
+export interface JobStatus {
+  id: string;
+  kind: string;
+  state: 'running' | 'succeeded' | 'failed';
+  log: string;
+  nextOffset: number;
+  truncated: boolean;
+  error?: string;
+  result?: unknown;
+  startedAt: string;
+  finishedAt?: string;
+}
+
+export interface UploadParams {
+  name: string;
+  rootPath: string;
+  dest: string;
+  source: string;
+  kind: 'zip' | 'file';
+  fileName?: string;
+  stripTop: boolean;
 }
 
 export interface CertInfo {
@@ -130,4 +215,22 @@ export interface AgentOps {
   'ssl.issue': { params: { name: string; names: string[]; email: string; staging: boolean; force: boolean }; result: CertInfo };
   'ssl.renew': { params: { name: string; force: boolean }; result: CertInfo };
   'ssl.delete': { params: { name: string }; result: { ok: boolean } };
+  'php.versions': { params: Record<string, never>; result: PhpVersion[] };
+  'php.pool.apply': {
+    params: { name: string; rootPath: string; version: string; settings: PhpSettings; env: Record<string, string> };
+    result: { ok: boolean };
+  };
+  'php.pool.remove': { params: { name: string }; result: { ok: boolean } };
+  'runtime.list': { params: Record<string, never>; result: RuntimeInfo[] };
+  'runtime.node.install': { params: { major: number }; result: { jobId: string } };
+  'app.apply': { params: AppSpec; result: { unit: string; changed: boolean } };
+  'app.action': { params: { name: string; action: 'start' | 'stop' | 'restart' }; result: { ok: boolean } };
+  'app.status': { params: { name: string }; result: AppStatusInfo };
+  'app.logs': { params: { name: string; lines: number }; result: { log: string } };
+  'app.remove': { params: { name: string }; result: { ok: boolean } };
+  'site.deploy': { params: DeployParams; result: { jobId: string } };
+  'site.upload': { params: UploadParams; result: { files: number; bytes: number } };
+  'job.status': { params: { id: string; offset: number }; result: JobStatus };
+  'job.cancel': { params: { id: string }; result: { ok: boolean } };
+  'port.check': { params: { port: number }; result: { free: boolean } };
 }

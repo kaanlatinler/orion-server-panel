@@ -29,7 +29,7 @@ export class DomainsService {
   async list() {
     const rows = await this.prisma.domain.findMany({
       orderBy: { createdAt: 'desc' },
-      include: { certificate: true, _count: { select: { subdomains: true } } },
+      include: { website: { include: { application: true } }, certificate: true, _count: { select: { subdomains: true } } },
     });
     return rows.map((d) => ({ ...presentSiteBase(d, d.name), withWww: d.withWww, subdomainCount: d._count.subdomains }));
   }
@@ -37,7 +37,7 @@ export class DomainsService {
   async get(id: string) {
     const d = await this.prisma.domain.findUnique({
       where: { id },
-      include: { certificate: true, subdomains: { include: { certificate: true }, orderBy: { label: 'asc' } } },
+      include: { website: { include: { application: true } }, certificate: true, subdomains: { include: { website: { include: { application: true } }, certificate: true }, orderBy: { label: 'asc' } } },
     });
     if (!d) throw new AppError('NOT_FOUND', 'Alan adı bulunamadı.');
     return {
@@ -118,6 +118,7 @@ export class DomainsService {
     }
     const warnings: string[] = [];
     const result = await this.sites.run(site, 'domain.delete', actor, async () => {
+      await this.sites.teardownWebsite(site);
       const r = await this.agent.call('site.remove', { name: site.hostname, rootPath: site.rootPath, archiveFiles });
       if (site.certificate) {
         try {

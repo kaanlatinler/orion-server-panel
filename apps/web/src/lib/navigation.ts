@@ -37,10 +37,10 @@ export const NAVIGATION: NavGroup[] = [
   {
     label: 'Barındırma',
     items: [
-      { href: '/websites', label: 'Web Siteleri', icon: AppWindow, phase: 3, description: 'Static, PHP, Node.js ve Python sitelerini yayınlayın.' },
+      { href: '/websites', label: 'Web Siteleri', icon: AppWindow, description: 'Static, PHP, Node.js ve Python sitelerini yayınlayın.' },
       { href: '/domains', label: 'Alan Adları', icon: Globe, description: 'Alan adı ekleyin, Nginx yapılandırmasını otomatik oluşturun.' },
       { href: '/subdomains', label: 'Alt Alan Adları', icon: Network, description: 'Mevcut alan adlarına alt alan adı ekleyin.' },
-      { href: '/applications', label: 'Uygulamalar', icon: SquareStack, phase: 3, description: 'Node.js ve Python süreçlerini yönetin.' },
+      { href: '/applications', label: 'Uygulamalar', icon: SquareStack, description: 'Node.js ve Python süreçlerini yönetin.' },
       { href: '/ssl', label: 'SSL Sertifikaları', icon: ShieldCheck, description: "Let's Encrypt sertifikalarını oluşturun ve yenileyin." },
     ],
   },

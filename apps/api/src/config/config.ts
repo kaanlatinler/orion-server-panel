@@ -21,6 +21,8 @@ const envSchema = z.object({
   SESSION_IDLE_MINUTES: z.coerce.number().int().min(5).default(120),
   SESSION_ABSOLUTE_HOURS: z.coerce.number().int().min(1).default(24),
   REAUTH_WINDOW_MINUTES: z.coerce.number().int().min(1).default(5),
+  UPLOAD_DIR: z.string().regex(/^\/[A-Za-z0-9._/-]+$/).default('/var/lib/orion/uploads'),
+  UPLOAD_MAX_MB: z.coerce.number().int().min(1).max(4096).default(1024),
 });
 
 export interface AppConfig {
@@ -33,6 +35,7 @@ export interface AppConfig {
   cookieSecure: boolean;
   trustProxy: number;
   session: { idleMs: number; absoluteMs: number; reauthWindowMs: number };
+  upload: { dir: string; maxBytes: number };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -72,6 +75,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       absoluteMs: e.SESSION_ABSOLUTE_HOURS * 3_600_000,
       reauthWindowMs: e.REAUTH_WINDOW_MINUTES * 60_000,
     },
+    upload: { dir: e.UPLOAD_DIR, maxBytes: e.UPLOAD_MAX_MB * 1024 * 1024 },
   };
 }
 

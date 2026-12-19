@@ -19,6 +19,10 @@ import (
 )
 
 func main() {
+	// Ayrıcalıksız yardımcı mod (site kullanıcısı olarak dosya açma/kopyalama).
+	if len(os.Args) > 1 && os.Args[1] == hosting.HelperArg {
+		os.Exit(hosting.RunHelper(os.Args[2:]))
+	}
 	cfgPath := flag.String("config", "/etc/orion/agent.json", "yapılandırma dosyası")
 	showVersion := flag.Bool("version", false, "sürümü yazdır")
 	flag.Parse()
@@ -53,7 +57,9 @@ func run(cfgPath string, log *slog.Logger) error {
 	deps := &ops.Deps{Config: &cfg, Sampler: sampler}
 	ops.RegisterSystem(reg, deps)
 	ops.RegisterServices(reg, deps)
-	ops.RegisterHosting(reg, hosting.NewManager(&cfg))
+	hm := hosting.NewManager(&cfg)
+	ops.RegisterHosting(reg, hm)
+	ops.RegisterWebsites(reg, hm)
 
 	srv, err := server.New(&cfg, reg, log)
 	if err != nil {

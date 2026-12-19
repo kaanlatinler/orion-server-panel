@@ -17,7 +17,7 @@ Mimari ve güvenlik modeli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 |---|---|---|
 | 1 | Mimari, veritabanı şeması, kimlik doğrulama, Server Agent, dashboard | ✅ Tamamlandı |
 | 2 | Domain, subdomain, Nginx, SSL | ✅ Tamamlandı |
-| 3 | Static / PHP / Node.js / Python / Git yayınlama | ⏳ |
+| 3 | Static / PHP / Node.js / Python / Git yayınlama | ✅ Tamamlandı |
 | 4 | Dosya, veritabanı, servis ve log yöneticileri | ⏳ |
 | 5 | Yedekleme, geri yükleme, güvenlik testleri | ⏳ |
 | 6 | `install.sh`, `update.sh`, production sertleştirme | ⏳ |
@@ -79,6 +79,45 @@ cd apps/api && npm test                   # API birim testleri
 cd apps/api && npm run test:e2e           # + gerçek MySQL ile kimlik doğrulama/CSRF/reauth/IP testleri
 npm run typecheck && npm run build        # tüm proje
 ```
+
+## Faz 3'te çalışanlar
+
+- **Web sitesi yayınlama sihirbazı**: Bir alan adı veya alt alan adı seçilir, tür (Static, PHP, Node.js, Python) ve kaynak (dosya yükleme veya Git) belirlenir. Oluşturma sırasında herhangi bir adım başarısız olursa her şey geri alınır ve adres önceki static sayfayla yayında kalır.
+- **Site kullanıcısı izolasyonu**: Her site kendi Linux kullanıcısıyla (`os-<özet>`) çalışır. Dosyalar bu kullanıcıya aittir; Nginx (`www-data`) yalnızca okuyabilir. PHP-FPM havuzu ve uygulama servisleri bu kullanıcıyla çalışır, siteler birbirinin dosyalarını okuyamaz.
+- **Static**: Dosya ve ZIP yükleme (otomatik açma, tek üst klasörü atlama, zip-slip ve symlink koruması), SPA modu, isteğe bağlı Node.js ile derleme (`npm run build`).
+- **PHP**: Sunucuda kurulu PHP-FPM sürümleri arasından seçim, site başına ayrı havuz (`open_basedir`, tehlikeli fonksiyonlar kapalı, memory/upload/süre ayarları), Laravel (document root `…/public`), dağıtımda `composer install`.
+- **Node.js**: systemd servisi (`orion-app-<adres>`), otomatik port (3001–3999), `$PORT` ortam değişkeni, çökmede yeniden başlatma, açılışta otomatik başlatma, başlat/durdur/yeniden başlat, journald logları, Nginx reverse proxy (WebSocket destekli). Node.js sürümleri panelden kurulabilir (nodejs.org, SHA-256 doğrulamalı).
+- **Python**: Sistemdeki Python 3 sürümleri, site başına virtualenv, `requirements.txt` kurulumu, systemd servisi, reverse proxy.
+- **Git ile yayınlama**: HTTPS depo, dal, isteğe bağlı kullanıcı/token (AES-256-GCM ile şifreli; adrese, `.git/config`'e ve loglara yazılmaz). Dağıt: çekme, bağımlılık kurulumu, derleme komutları, yeniden başlatma; canlı dağıtım günlüğü, geçmiş ve iptal. `.git` dizini web'den erişilemez.
+- **Ortam değişkenleri**: Şifreli saklanır; uygulamaya systemd env dosyası (0600), PHP'ye havuz `env[]` olarak verilir.
+- **Komut güvenliği**: Başlatma ve derleme komutları shell'e verilmez; argümanlara bölünür, `&&`, `|`, `;`, `>`, `` ` ``, `$(` reddedilir, site kullanıcısıyla ve zaman aşımıyla çalışır.
+- PM2 yerine systemd kullanılır: süreçler root'a ihtiyaç duymadan site kullanıcısıyla çalışır ve sunucu açılışında başlar.
+
+### Faz 3 için sunucu gereksinimleri
+
+```bash
+sudo apt install php8.3-fpm php8.3-mysql php8.3-mbstring php8.3-xml php8.3-curl php8.3-zip composer   # PHP siteleri
+sudo apt install python3-venv                                                                          # Python uygulamaları
+sudo install -d -o orion -g orion -m 0700 /var/lib/orion/uploads                                      # dosya yükleme dizini
+```
+
+Node.js uygulamaları için sistemde Node.js varsa o kullanılır; farklı bir sürüm Uygulamalar sayfasından kurulabilir.
+
+### Mevcut bir kurulumu Faz 3'e güncelleme
+
+`update.sh` Faz 6'da gelecek. O zamana kadar sunucuda (kod `/opt/orion` altındaysa):
+
+```bash
+cd /opt/orion                      # yeni kodu buraya alın (git pull veya kopyalama)
+npm ci
+cd apps/api && npx prisma migrate deploy && npm run build && cd ../..
+cd apps/web && npx next build && cd ../..
+cd agent && go build -o bin/orion-agent ./cmd/orion-agent && cd ..
+sudo install -d -o orion -g orion -m 0700 /var/lib/orion/uploads
+sudo systemctl restart orion-agent orion-api orion-web
+```
+
+Agent yapılandırmasındaki yeni alanların (`uploadDir`, `runtimesDir`, `appEnvDir`, …) varsayılanları vardır; `deploy/agent.json.example` örnektir. Büyük ZIP yüklemeleri için panelin Nginx yapılandırmasında `client_max_body_size 1100m;` olmalıdır (`deploy/nginx/orion-panel.conf`). Faz 2'de oluşturulan siteler ilk değişiklikte site kullanıcısına taşınır.
 
 ## Production kurulumu
 

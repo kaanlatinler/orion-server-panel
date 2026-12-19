@@ -1,5 +1,5 @@
 'use client';
-import { ArrowLeft, ExternalLink, MoreHorizontal, Power, PowerOff, RotateCw, Trash2 } from 'lucide-react';
+import { AppWindow, ArrowLeft, ExternalLink, MoreHorizontal, Power, PowerOff, RotateCw, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -144,6 +144,7 @@ function Loaded({
           {site.lastError} Sorunu giderdikten sonra “Yapılandırmayı yeniden uygula” işlemini kullanın.
         </Notice>
       )}
+      <WebsiteLinkCard kind={kind} site={site} />
       <SiteSettingsCard kind={kind} site={site} />
       <DnsCard kind={kind} id={site.id} />
       <SslCard kind={kind} site={site} />
@@ -186,6 +187,28 @@ function Loaded({
         )}
       </ConfirmDialog>
     </PageContainer>
+  );
+}
+
+function WebsiteLinkCard({ kind, site }: { kind: SiteKind; site: SiteBase }) {
+  const w = site.website;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-surface px-4 py-3">
+      <div className="flex items-center gap-2.5 text-[13px]">
+        <AppWindow className="size-4 text-muted-foreground" />
+        {w ? (
+          <span>
+            Bu adreste bir <span className="font-medium">{site.technology}</span> web sitesi yayında
+            {w.source === 'GIT' ? ' (Git ile dağıtılıyor)' : ''}.
+          </span>
+        ) : (
+          <span className="text-muted-foreground">Bu adres şu an varsayılan static sayfayı yayınlıyor. PHP, Node.js veya Python projesi bağlayabilirsiniz.</span>
+        )}
+      </div>
+      <Button size="sm" variant={w ? 'secondary' : 'default'} asChild>
+        <Link href={w ? `/websites/${w.id}` : `/websites?create=1&site=${kind}:${site.id}`}>{w ? 'Web sitesini yönet' : 'Web sitesi yayınla'}</Link>
+      </Button>
+    </div>
   );
 }
 

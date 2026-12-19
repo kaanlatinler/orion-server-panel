@@ -42,6 +42,22 @@ type Config struct {
 	TrashDir          string   `json:"trashDir"`
 	DNSResolvers      []string `json:"dnsResolvers"`
 
+	// Web sitesi yayınlama (Faz 3).
+	// UploadDir: API'nin yüklenen dosyaları geçici olarak bıraktığı dizin (agent yalnızca buradan okur).
+	UploadDir string `json:"uploadDir"`
+	// RuntimesDir: panelin kurduğu Node.js sürümleri (<dir>/node/<major>).
+	RuntimesDir string `json:"runtimesDir"`
+	// AppEnvDir: uygulama ortam değişkeni dosyaları (root 0600).
+	AppEnvDir string `json:"appEnvDir"`
+	// SystemdUnitDir: orion-app-*.service dosyalarının yazıldığı dizin.
+	SystemdUnitDir string `json:"systemdUnitDir"`
+	// PHPDir: /etc/php (sürüm/fpm/pool.d yapısı).
+	PHPDir string `json:"phpDir"`
+	// PHPRunDir: PHP-FPM socket dizini.
+	PHPRunDir string `json:"phpRunDir"`
+	// NodeDistURL: Node.js resmi dağıtım adresi.
+	NodeDistURL string `json:"nodeDistUrl"`
+
 	Token            string           `json:"-"`
 	CompiledPatterns []*regexp.Regexp `json:"-"`
 }
@@ -66,6 +82,14 @@ func Default() Config {
 		LetsEncryptDir:    "/etc/letsencrypt",
 		TrashDir:          "/var/backups/orion/deleted",
 		DNSResolvers:      []string{"1.1.1.1:53", "8.8.8.8:53"},
+
+		UploadDir:      "/var/lib/orion/uploads",
+		RuntimesDir:    "/opt/orion/runtimes",
+		AppEnvDir:      "/etc/orion/apps",
+		SystemdUnitDir: "/etc/systemd/system",
+		PHPDir:         "/etc/php",
+		PHPRunDir:      "/run/php",
+		NodeDistURL:    "https://nodejs.org/dist",
 	}
 }
 
@@ -126,10 +150,13 @@ func (c *Config) validate() error {
 			return fmt.Errorf("geçersiz servis adı: %q", s)
 		}
 	}
-	for _, p := range append([]string{c.NginxAvailableDir, c.NginxEnabledDir, c.AcmeRoot, c.LetsEncryptDir, c.TrashDir}, c.SiteRoots...) {
+	for _, p := range append([]string{c.NginxAvailableDir, c.NginxEnabledDir, c.AcmeRoot, c.LetsEncryptDir, c.TrashDir, c.UploadDir, c.RuntimesDir, c.AppEnvDir, c.SystemdUnitDir, c.PHPDir, c.PHPRunDir}, c.SiteRoots...) {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p || p == "/" {
 			return fmt.Errorf("geçersiz yol (mutlak, temiz ve kök dışı olmalı): %q", p)
 		}
+	}
+	if !strings.HasPrefix(c.NodeDistURL, "https://") {
+		return errors.New("nodeDistUrl https:// ile başlamalı")
 	}
 	if len(c.SiteRoots) == 0 {
 		return errors.New("en az bir site kök dizini (siteRoots) gerekli")

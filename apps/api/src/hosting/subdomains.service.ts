@@ -24,13 +24,13 @@ export class SubdomainsService {
     const rows = await this.prisma.subdomain.findMany({
       where: domainId ? { domainId } : undefined,
       orderBy: [{ domain: { name: 'asc' } }, { label: 'asc' }],
-      include: { certificate: true, domain: { select: { id: true, name: true } } },
+      include: { website: { include: { application: true } }, certificate: true, domain: { select: { id: true, name: true } } },
     });
     return rows.map((s) => ({ ...presentSiteBase(s, s.fqdn), label: s.label, domainId: s.domain.id, domainName: s.domain.name }));
   }
 
   async get(id: string) {
-    const s = await this.prisma.subdomain.findUnique({ where: { id }, include: { certificate: true, domain: { select: { id: true, name: true } } } });
+    const s = await this.prisma.subdomain.findUnique({ where: { id }, include: { website: { include: { application: true } }, certificate: true, domain: { select: { id: true, name: true } } } });
     if (!s) throw new AppError('NOT_FOUND', 'Alt alan adı bulunamadı.');
     return { ...presentSiteBase(s, s.fqdn), label: s.label, domainId: s.domain.id, domainName: s.domain.name };
   }
@@ -71,6 +71,7 @@ export class SubdomainsService {
     const site = await this.sites.load('subdomain', id);
     const warnings: string[] = [];
     const r = await this.sites.run(site, 'subdomain.delete', actor, async () => {
+      await this.sites.teardownWebsite(site);
       const res = await this.agent.call('site.remove', { name: site.hostname, rootPath: site.rootPath, archiveFiles });
       if (site.certificate) {
         try {

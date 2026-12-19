@@ -11,6 +11,7 @@ import { CryptoModule } from './crypto/crypto.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { HealthController } from './health/health.controller';
 import { HostingModule } from './hosting/hosting.module';
+import { WebsitesModule } from './websites/websites.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SettingsModule } from './settings/settings.module';
 import { SystemModule } from './system/system.module';
@@ -28,6 +29,7 @@ import { SystemModule } from './system/system.module';
     SystemModule,
     DashboardModule,
     HostingModule,
+    WebsitesModule,
   ],
   controllers: [HealthController],
   providers: [

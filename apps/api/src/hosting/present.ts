@@ -1,5 +1,5 @@
 import { domainToUnicode } from 'node:url';
-import type { Certificate } from '@prisma/client';
+import type { Application, Certificate, Website } from '@prisma/client';
 import { relativeDocumentRoot } from './hostname';
 
 export function presentCert(c: Certificate | null | undefined) {
@@ -35,6 +35,26 @@ interface SiteRow {
   createdAt: Date;
   updatedAt: Date;
   certificate?: Certificate | null;
+  website?: (Website & { application?: Application | null }) | null;
+}
+
+const RUNTIME_LABEL: Record<string, string> = { node: 'Node.js', python: 'Python' };
+
+/** Sitenin kullandığı teknolojiyi okunur biçimde döndürür. */
+export function technologyOf(w: SiteRow['website']): string {
+  if (!w) return 'Static';
+  switch (w.type) {
+    case 'PHP':
+      return w.laravel ? `Laravel (PHP ${w.phpVersion ?? ''})`.replace(' )', ')') : `PHP ${w.phpVersion ?? ''}`.trim();
+    case 'NODE':
+    case 'PYTHON': {
+      const id = w.application?.runtimeId ?? '';
+      const [kind, ver] = id.split(':');
+      return `${RUNTIME_LABEL[kind ?? ''] ?? w.type} ${ver === 'system' ? '' : (ver ?? '')}`.trim();
+    }
+    default:
+      return w.spa ? 'Static (SPA)' : 'Static';
+  }
 }
 
 export function presentSiteBase(row: SiteRow, hostname: string) {
@@ -52,8 +72,8 @@ export function presentSiteBase(row: SiteRow, hostname: string) {
     lastError: row.lastError,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    // Faz 3'te web sitesi türüne göre (PHP, Node.js...) belirlenecek.
-    technology: 'Static',
+    technology: technologyOf(row.website),
+    website: row.website ? { id: row.website.id, type: row.website.type, status: row.website.status, source: row.website.source } : null,
     certificate: presentCert(row.certificate),
   };
 }

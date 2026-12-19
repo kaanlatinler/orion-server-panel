@@ -22,6 +22,26 @@ var Binaries = map[string][]string{
 	"journalctl": {"/usr/bin/journalctl", "/bin/journalctl"},
 	"nginx":      {"/usr/sbin/nginx", "/usr/bin/nginx"},
 	"certbot":    {"/usr/bin/certbot", "/snap/bin/certbot", "/usr/local/bin/certbot"},
+	"git":        {"/usr/bin/git"},
+	"tar":        {"/usr/bin/tar", "/bin/tar"},
+	"useradd":    {"/usr/sbin/useradd"},
+	"usermod":    {"/usr/sbin/usermod"},
+	"composer":   {"/usr/local/bin/composer", "/usr/bin/composer"},
+}
+
+func init() {
+	// php-fpmX.Y ikili dosyaları (yalnızca bu sabit desen).
+	for major := 5; major <= 9; major++ {
+		for minor := 0; minor <= 9; minor++ {
+			v := fmt.Sprintf("%d.%d", major, minor)
+			Binaries["php-fpm"+v] = []string{"/usr/sbin/php-fpm" + v}
+			Binaries["php"+v] = []string{"/usr/bin/php" + v}
+		}
+	}
+	for minor := 6; minor <= 30; minor++ {
+		v := fmt.Sprintf("3.%d", minor)
+		Binaries["python"+v] = []string{"/usr/bin/python" + v, "/usr/local/bin/python" + v}
+	}
 }
 
 const maxOutput = 4 << 20 // 4 MiB

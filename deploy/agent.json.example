@@ -14,5 +14,12 @@
   "acmeRoot": "/var/www/letsencrypt",
   "letsEncryptDir": "/etc/letsencrypt",
   "trashDir": "/var/backups/orion/deleted",
-  "dnsResolvers": ["1.1.1.1:53", "8.8.8.8:53"]
+  "dnsResolvers": ["1.1.1.1:53", "8.8.8.8:53"],
+  "uploadDir": "/var/lib/orion/uploads",
+  "runtimesDir": "/opt/orion/runtimes",
+  "appEnvDir": "/etc/orion/apps",
+  "systemdUnitDir": "/etc/systemd/system",
+  "phpDir": "/etc/php",
+  "phpRunDir": "/run/php",
+  "nodeDistUrl": "https://nodejs.org/dist"
 }

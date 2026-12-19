@@ -26,10 +26,16 @@ type Manager struct {
 	Run func(ctx context.Context, timeout time.Duration, name string, args ...string) (execx.Result, error)
 	// Resolve, programın kurulu olup olmadığını denetler (testlerde değiştirilebilir).
 	Resolve func(name string) (string, error)
+	// Identity, site kullanıcısını oluşturur/döndürür (testlerde değiştirilebilir).
+	Identity func(ctx context.Context, name, rootPath string) (SiteIdentity, error)
+	// Jobs, uzun süren işlemlerin (deploy, çalışma ortamı kurulumu) yürütücüsüdür.
+	Jobs *Jobs
 }
 
 func NewManager(cfg *config.Config) *Manager {
-	return &Manager{Cfg: cfg, Run: execx.Run, Resolve: execx.Resolve}
+	m := &Manager{Cfg: cfg, Run: execx.Run, Resolve: execx.Resolve, Jobs: NewJobs()}
+	m.Identity = m.ensureSiteUser
+	return m
 }
 
 // OpError, kullanıcıya gösterilecek işlem hatasıdır.
@@ -69,10 +75,20 @@ func (m *Manager) Apply(ctx context.Context, spec SiteSpec) (ApplyResult, error)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.prepareDirs(spec); err != nil {
+	if err := m.prepareDirs(ctx, spec); err != nil {
 		return ApplyResult{}, err
 	}
-	content, err := RenderNginx(spec, m.Cfg.AcmeRoot, m.Cfg.LetsEncryptDir, ipv6Available())
+	phpSocket := ""
+	if spec.Kind == "php" {
+		if _, ok := m.poolVersion(spec.Name); !ok {
+			return ApplyResult{}, opErr("PHP-FPM havuzu bulunamadı; önce PHP sürümünü yapılandırın")
+		}
+		phpSocket = m.phpSocket(spec.Name)
+	}
+	if err := m.ensureCommonConf(); err != nil {
+		return ApplyResult{}, err
+	}
+	content, err := RenderNginx(spec, m.Cfg.AcmeRoot, m.Cfg.LetsEncryptDir, ipv6Available(), phpSocket)
 	if err != nil {
 		return ApplyResult{}, opErr("yapılandırma üretilemedi: %v", err)
 	}
@@ -167,6 +183,26 @@ func (m *Manager) Remove(ctx context.Context, name, rootPath string, archiveFile
 	return res, nil
 }
 
+// ensureCommonConf, paylaşılan http düzeyi tanımlarını conf.d/orion-common.conf dosyasına yazar.
+func (m *Manager) ensureCommonConf() error {
+	p := filepath.Join(filepath.Dir(m.Cfg.NginxAvailableDir), "conf.d", "orion-common.conf")
+	if old, err := os.ReadFile(p); err == nil {
+		if string(old) == commonConf {
+			return nil
+		}
+		if !strings.HasPrefix(string(old), Marker) {
+			return opErr("%s Orion tarafından oluşturulmamış; üzerine yazılmayacak", p)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return opErr("nginx conf.d dizini oluşturulamadı: %v", err)
+	}
+	if err := writeAtomic(p, []byte(commonConf), 0o644); err != nil {
+		return opErr("%s yazılamadı: %v", p, err)
+	}
+	return nil
+}
+
 func (m *Manager) testAndReload(ctx context.Context) error {
 	res, err := m.Run(ctx, 30*time.Second, "nginx", "-t", "-q")
 	if err != nil {
@@ -189,31 +225,28 @@ func (m *Manager) testAndReload(ctx context.Context) error {
 	return nil
 }
 
-func (m *Manager) prepareDirs(spec SiteSpec) error {
-	uid, gid := lookupUser(m.Cfg.SiteUser)
+func (m *Manager) prepareDirs(ctx context.Context, spec SiteSpec) error {
 	if err := os.MkdirAll(m.Cfg.AcmeRoot, 0o755); err != nil {
 		return opErr("ACME dizini oluşturulamadı: %v", err)
 	}
-	if err := mkdirOwned(spec.RootPath, 0o755, uid, gid); err != nil {
+	id, err := m.Identity(ctx, spec.Name, spec.RootPath)
+	if err != nil {
 		return err
 	}
-	// Sembolik bağlantı ile kök dışına çıkışı engelle.
-	realRoot, err := filepath.EvalSymlinks(spec.RootPath)
-	if err != nil || realRoot != spec.RootPath {
-		return opErr("site kök dizini sembolik bağlantı olamaz: %s", spec.RootPath)
+	if err := m.siteLayout(spec.RootPath, id); err != nil {
+		return err
 	}
-	logs := filepath.Join(spec.RootPath, "logs")
-	if err := os.MkdirAll(logs, 0o750); err != nil {
-		return opErr("log dizini oluşturulamadı: %v", err)
+	if spec.Kind == "proxy" {
+		return nil
 	}
-	if err := mkdirOwned(spec.DocumentRoot, 0o755, uid, gid); err != nil {
+	if err := mkdirAllAs(spec.RootPath, spec.DocumentRoot, id); err != nil {
 		return err
 	}
 	realDoc, err := filepath.EvalSymlinks(spec.DocumentRoot)
-	if err != nil || CleanUnder(realRoot, realDoc) != nil {
+	if err != nil || CleanUnder(spec.RootPath, realDoc) != nil {
 		return opErr("document root site dizini dışına işaret ediyor: %s", spec.DocumentRoot)
 	}
-	return writePlaceholder(spec, uid, gid)
+	return writePlaceholder(spec, id.UID, id.GID)
 }
 
 func mkdirOwned(p string, mode fs.FileMode, uid, gid int) error {

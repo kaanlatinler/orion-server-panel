@@ -72,6 +72,15 @@ Orion, tek bir VDS üzerinde çalışan, tek yöneticili bir sunucu ve hosting k
 - SSL: ACME webroot `/var/www/letsencrypt`. Agent ön kontrolde bir doğrulama dosyası yazar, DNS'i (1.1.1.1, 8.8.8.8, sistem çözümleyici) ve HTTP erişimini test eder. Certbot `certonly --webroot --non-interactive` ile, sabit argüman listesiyle çağrılır; kullanıcı girdisi shell'e gitmez.
 - Silinen sitelerin dosyaları varsayılan olarak `/var/backups/orion/deleted/<ad>-<zaman>` altına taşınır.
 
+### 2.5 Web siteleri ve uygulamalar (Faz 3)
+- **Site kullanıcısı**: Her site için `useradd --system` ile `os-<sha256(adres)[:12]>` kullanıcısı oluşturulur. Site kökü `root:<site> 0750`, `logs` aynı; `.home` ve `tmp` site kullanıcısına 0700; diğer her şey site kullanıcısına aittir. `www-data` site grubuna eklenir ve yalnızca okuyabilir.
+- **Kullanıcı adına çalıştırma**: Agent kurulum/derleme komutlarını `execx.RunAs` ile çalıştırır: uid/gid düşürülür (uid 0 reddedilir), shell yok, ayrı süreç grubu, zaman aşımında tüm grup öldürülür, ortam değişkenleri sıfırdan kurulur.
+- **Dosya yükleme**: API multer ile dosyayı `UPLOAD_DIR` altına rastgele adla yazar. Agent dosyayı root olarak açar ve tanıtıcıyı (fd), site kullanıcısıyla çalışan yardımcı sürece (`orion-agent __orion_extract`) devreder. Açma işlemi site kullanıcısı yetkisiyle yapılır; `..`, mutlak yol ve symlink içeren girdiler reddedilir, 4 GB / 200.000 dosya sınırı vardır.
+- **PHP-FPM**: `/etc/php/X.Y/fpm/pool.d/orion-<adres>.conf` (0600) şablondan üretilir, `php-fpmX.Y -t` ile test edilir, başarısızsa eski dosya geri yüklenir.
+- **systemd**: `/etc/systemd/system/orion-app-<adres>.service`; `User=` site kullanıcısı, `NoNewPrivileges`, `ProtectSystem=full`, `ProtectHome` (site kökleri `/home` altında olamaz), `PrivateTmp`, kernel/cgroup koruması, `RestrictSUIDSGID`. Ortam değişkenleri `/etc/orion/apps/<servis>.env` (0600) dosyasından okunur. Çalıştırılabilir dosya yalnızca seçilen çalışma ortamının `bin` dizini, `node_modules/.bin`, `venv/bin` veya uygulama dizini içinden çözülür.
+- **Arka plan işleri**: Dağıtım ve Node.js kurulumu agent içinde iş olarak çalışır (`job.status` ile ofsetli günlük okuma, `job.cancel`). API her 1,5 sn'de devam eden dağıtımları sorgular ve günlüğü veritabanına ekler.
+- **Git token'ı**: `GIT_CONFIG_*` ortam değişkenleriyle `http.extraHeader` olarak verilir; komut satırına, depo adresine ve `.git/config`'e yazılmaz.
+
 ## 3. API standartları
 - Önek: `/api/v1`.
 - Hata formatı:
@@ -92,14 +101,17 @@ Ayrıntı: `apps/api/prisma/schema.prisma`.
 | `/opt/orion` | root | Panel kodu (api, web, agent binary) |
 | `/etc/orion/` | root:orion 0750 | `api.env`, `agent.yaml`, `agent.token`, `secret.key` |
 | `/run/orion/agent.sock` | root:orion 0660 | Agent socket |
-| `/var/www/<domain>/` | site kullanıcısı | Site kökleri (`public_html`, `logs`) |
+| `/var/www/<domain>/` | root:site 0750 | Site kökleri (`public_html` / `app`, `logs`, `.home`, `tmp`, `venv`) |
+| `/var/lib/orion/uploads` | orion 0700 | Geçici yükleme dosyaları |
+| `/opt/orion/runtimes` | root 0755 | Panelden kurulan Node.js sürümleri |
+| `/etc/orion/apps/` | root 0700 | Uygulama ortam değişkeni dosyaları (0600) |
 | `/var/backups/orion/` | root 0700 | Yedekler |
 | `/var/log/orion/` | orion | Panel logları |
 
 ## 6. Fazlar
 1. **Altyapı** — mimari, şema, kimlik doğrulama, Agent, dashboard. ✅
 2. **Domain / subdomain / Nginx / SSL** ✅
-3. Website yayınlama (static, PHP, Node.js, Python, Git).
+3. **Website yayınlama** (static, PHP, Node.js, Python, Git) ✅
 4. File / Database / Service / Log yöneticileri.
 5. Yedekleme, geri yükleme, audit, güvenlik testleri.
 6. Kurulum / güncelleme scriptleri, production sertleştirme.

@@ -10,11 +10,12 @@ export class DashboardController {
   @Get('summary')
   async summary() {
     const soon = new Date(Date.now() + 14 * 86_400_000);
-    const [domains, subdomains, activeWebsites, runningNodeApps, databases, sslActive, sslExpiring, sslFailed, sslTotal] =
+    const [domains, subdomains, activeDomains, activeSubdomains, runningNodeApps, databases, sslActive, sslExpiring, sslFailed, sslTotal] =
       await this.prisma.$transaction([
         this.prisma.domain.count(),
         this.prisma.subdomain.count(),
-        this.prisma.website.count({ where: { status: SiteStatus.ACTIVE } }),
+        this.prisma.domain.count({ where: { status: SiteStatus.ACTIVE } }),
+        this.prisma.subdomain.count({ where: { status: SiteStatus.ACTIVE } }),
         this.prisma.application.count({ where: { runtime: 'NODE', status: AppStatus.RUNNING } }),
         this.prisma.managedDatabase.count(),
         this.prisma.certificate.count({ where: { status: SslStatus.ACTIVE, expiresAt: { gt: soon } } }),
@@ -25,7 +26,7 @@ export class DashboardController {
     return {
       domains,
       subdomains,
-      activeWebsites,
+      activeWebsites: activeDomains + activeSubdomains,
       runningNodeApps,
       databases,
       ssl: { total: sslTotal, active: sslActive, expiringSoon: sslExpiring, failed: sslFailed },

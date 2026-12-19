@@ -81,7 +81,7 @@ func TestSiteSpecRejectsEscapes(t *testing.T) {
 func TestRenderNginx(t *testing.T) {
 	s := spec("/var/www")
 	s.Kind = "static"
-	out, err := RenderNginx(s, "/var/www/letsencrypt", "/etc/letsencrypt", false)
+	out, err := RenderNginx(s, "/var/www/letsencrypt", "/etc/letsencrypt", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestRenderNginx(t *testing.T) {
 	}
 
 	s.SSL, s.ForceHTTPS, s.HSTS = true, true, true
-	out, _ = RenderNginx(s, "/var/www/letsencrypt", "/etc/letsencrypt", true)
+	out, _ = RenderNginx(s, "/var/www/letsencrypt", "/etc/letsencrypt", true, "")
 	for _, want := range []string{"listen 443 ssl http2;", "listen [::]:80;", "return 301 https://$host$request_uri;", "/etc/letsencrypt/live/example.com/fullchain.pem", "Strict-Transport-Security"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("SSL çıktısında %q yok", want)
@@ -103,7 +103,7 @@ func TestRenderNginx(t *testing.T) {
 	}
 
 	s.Enabled = false
-	out, _ = RenderNginx(s, "/var/www/letsencrypt", "/etc/letsencrypt", false)
+	out, _ = RenderNginx(s, "/var/www/letsencrypt", "/etc/letsencrypt", false, "")
 	if !strings.Contains(out, "return 503") || strings.Contains(out, "root /var/www/example.com/public_html") {
 		t.Error("devre dışı site 503 döndürmeli ve içerik sunmamalı")
 	}
@@ -139,7 +139,10 @@ func newTestManager(t *testing.T) (*Manager, *fakeRunner, string) {
 		}
 	}
 	f := &fakeRunner{}
-	m := &Manager{Cfg: &cfg, Run: f.run, Resolve: func(string) (string, error) { return "/usr/sbin/nginx", nil }}
+	m := &Manager{Cfg: &cfg, Run: f.run, Resolve: func(string) (string, error) { return "/usr/sbin/nginx", nil }, Jobs: NewJobs()}
+	m.Identity = func(context.Context, string, string) (SiteIdentity, error) {
+		return SiteIdentity{User: "test", UID: os.Getuid(), GID: os.Getgid()}, nil
+	}
 	return m, f, cfg.SiteRoots[0]
 }
 
