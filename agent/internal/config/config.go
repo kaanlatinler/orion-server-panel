@@ -1,0 +1,139 @@
+// Package config, Orion Agent yapılandırmasını yükler ve doğrular.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+)
+
+// Config, /etc/orion/agent.json dosyasının içeriğidir.
+type Config struct {
+	// Listen: "unix:///run/orion/agent.sock" (production) veya "tcp://127.0.0.1:7070" (yalnızca dev).
+	Listen string `json:"listen"`
+	// SocketGroup: socket dosyasının grubu (API sürecinin grubu).
+	SocketGroup string `json:"socketGroup"`
+	// AllowedUsers: Unix socket'e bağlanmasına izin verilen kullanıcılar (SO_PEERCRED ile denetlenir).
+	AllowedUsers []string `json:"allowedUsers"`
+	// TokenFile: paylaşılan gizli anahtar dosyası.
+	TokenFile string `json:"tokenFile"`
+	// Services: yönetilmesine izin verilen systemd servisleri (".service" eki olmadan).
+	Services []string `json:"services"`
+	// ServicePatterns: ek servis adı desenleri (ör. "^php[0-9]\\.[0-9]-fpm$").
+	ServicePatterns []string `json:"servicePatterns"`
+	// DiskPath: özet disk kullanımı için bağlama noktası.
+	DiskPath string `json:"diskPath"`
+	// AllowReboot: sunucu yeniden başlatma işlemine izin verilsin mi.
+	AllowReboot bool `json:"allowReboot"`
+	// Dev: geliştirme modu (TCP dinleme izni, ayrıcalıklı işlemler devre dışı).
+	Dev bool `json:"dev"`
+
+	Token            string           `json:"-"`
+	CompiledPatterns []*regexp.Regexp `json:"-"`
+}
+
+// Default, production için güvenli varsayılanlardır.
+func Default() Config {
+	return Config{
+		Listen:          "unix:///run/orion/agent.sock",
+		SocketGroup:     "orion",
+		AllowedUsers:    []string{"orion"},
+		TokenFile:       "/etc/orion/agent.token",
+		Services:        []string{"nginx", "mysql", "ssh", "ufw", "docker", "orion-api", "orion-web"},
+		ServicePatterns: []string{`^php[0-9]\.[0-9]-fpm$`, `^pm2-[a-z0-9_-]{1,32}$`, `^orion-app-[a-z0-9-]{1,64}$`},
+		DiskPath:        "/",
+		AllowReboot:     true,
+	}
+}
+
+var serviceNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9@._-]{0,127}$`)
+
+// Load, dosyayı okur (yoksa varsayılanlar), ortam değişkenlerini uygular ve doğrular.
+func Load(path string) (Config, error) {
+	cfg := Default()
+	if path != "" {
+		data, err := os.ReadFile(path)
+		switch {
+		case err == nil:
+			dec := json.NewDecoder(strings.NewReader(string(data)))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&cfg); err != nil {
+				return cfg, fmt.Errorf("yapılandırma okunamadı (%s): %w", path, err)
+			}
+		case errors.Is(err, os.ErrNotExist):
+			// varsayılanlarla devam
+		default:
+			return cfg, err
+		}
+	}
+	if v := os.Getenv("ORION_AGENT_LISTEN"); v != "" {
+		cfg.Listen = v
+	}
+	if os.Getenv("ORION_AGENT_DEV") == "1" {
+		cfg.Dev = true
+	}
+
+	token := strings.TrimSpace(os.Getenv("ORION_AGENT_TOKEN"))
+	if token == "" {
+		raw, err := os.ReadFile(cfg.TokenFile)
+		if err != nil {
+			return cfg, fmt.Errorf("token dosyası okunamadı (%s): %w", cfg.TokenFile, err)
+		}
+		token = strings.TrimSpace(string(raw))
+	}
+	cfg.Token = token
+	return cfg, cfg.validate()
+}
+
+func (c *Config) validate() error {
+	if len(c.Token) < 32 {
+		return errors.New("agent token en az 32 karakter olmalı")
+	}
+	switch {
+	case strings.HasPrefix(c.Listen, "unix:///"):
+	case strings.HasPrefix(c.Listen, "tcp://127.0.0.1:"):
+		if !c.Dev {
+			return errors.New("TCP dinleme yalnızca geliştirme modunda (dev) kullanılabilir")
+		}
+	default:
+		return fmt.Errorf("geçersiz listen adresi: %q (unix:///... veya tcp://127.0.0.1:PORT)", c.Listen)
+	}
+	for _, s := range c.Services {
+		if !serviceNameRe.MatchString(s) {
+			return fmt.Errorf("geçersiz servis adı: %q", s)
+		}
+	}
+	c.CompiledPatterns = c.CompiledPatterns[:0]
+	for _, p := range c.ServicePatterns {
+		re, err := regexp.Compile(p)
+		if err != nil {
+			return fmt.Errorf("geçersiz servis deseni %q: %w", p, err)
+		}
+		if !strings.HasPrefix(p, "^") || !strings.HasSuffix(p, "$") {
+			return fmt.Errorf("servis deseni ^...$ ile sınırlandırılmalı: %q", p)
+		}
+		c.CompiledPatterns = append(c.CompiledPatterns, re)
+	}
+	return nil
+}
+
+// ServiceAllowed, servis adının allowlist'te olup olmadığını döndürür.
+func (c *Config) ServiceAllowed(name string) bool {
+	if !serviceNameRe.MatchString(name) {
+		return false
+	}
+	for _, s := range c.Services {
+		if s == name {
+			return true
+		}
+	}
+	for _, re := range c.CompiledPatterns {
+		if re.MatchString(name) {
+			return true
+		}
+	}
+	return false
+}

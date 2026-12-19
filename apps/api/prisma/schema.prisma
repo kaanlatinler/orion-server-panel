@@ -1,0 +1,324 @@
+// Orion Server Panel — veritabanı şeması (MySQL 8)
+// Değişiklikler yalnızca migration ile uygulanır: npm run prisma:migrate:dev
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────── Kimlik ve oturum ───────────────────────────────
+
+model User {
+  id                 String    @id @default(cuid())
+  username           String    @unique @db.VarChar(64)
+  email              String?   @unique @db.VarChar(191)
+  displayName        String?   @db.VarChar(128)
+  passwordHash       String    @db.VarChar(255)
+  passwordChangedAt  DateTime  @default(now())
+  failedLoginCount   Int       @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt        DateTime?
+  lastLoginIp        String?   @db.VarChar(64)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  sessions  Session[]
+  auditLogs AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  id             String   @id @default(cuid())
+  /// SHA-256(token) — ham token yalnızca tarayıcıdadır
+  tokenHash      String   @unique @db.Char(64)
+  userId         String
+  ip             String   @db.VarChar(64)
+  userAgent      String   @db.VarChar(512)
+  createdAt      DateTime @default(now())
+  lastSeenAt     DateTime @default(now())
+  expiresAt      DateTime
+  /// Kritik işlemler için son yeniden doğrulama zamanı
+  reauthAt       DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model AuditLog {
+  id         BigInt      @id @default(autoincrement())
+  userId     String?
+  username   String?     @db.VarChar(64)
+  ip         String?     @db.VarChar(64)
+  action     String      @db.VarChar(96)
+  target     String?     @db.VarChar(255)
+  status     AuditStatus
+  message    String?     @db.VarChar(1024)
+  metadata   Json?
+  createdAt  DateTime    @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+enum AuditStatus {
+  SUCCESS
+  FAILURE
+}
+
+model Setting {
+  key       String   @id @db.VarChar(96)
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}
+
+// ─────────────────────────────── Domain ve siteler ───────────────────────────────
+
+enum SiteStatus {
+  PROVISIONING
+  ACTIVE
+  DISABLED
+  ERROR
+}
+
+enum SslStatus {
+  NONE
+  PENDING
+  ACTIVE
+  EXPIRING
+  EXPIRED
+  FAILED
+}
+
+model Domain {
+  id           String     @id @default(cuid())
+  name         String     @unique @db.VarChar(253)
+  documentRoot String     @db.VarChar(512)
+  status       SiteStatus @default(PROVISIONING)
+  sslStatus    SslStatus  @default(NONE)
+  forceHttps   Boolean    @default(false)
+  withWww      Boolean    @default(true)
+  lastError    String?    @db.VarChar(2048)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  subdomains   Subdomain[]
+  websites     Website[]
+  certificates Certificate[]
+
+  @@map("domains")
+}
+
+model Subdomain {
+  id           String     @id @default(cuid())
+  domainId     String
+  label        String     @db.VarChar(63)
+  fqdn         String     @unique @db.VarChar(253)
+  documentRoot String     @db.VarChar(512)
+  status       SiteStatus @default(PROVISIONING)
+  sslStatus    SslStatus  @default(NONE)
+  forceHttps   Boolean    @default(false)
+  lastError    String?    @db.VarChar(2048)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  domain   Domain    @relation(fields: [domainId], references: [id], onDelete: Restrict)
+  websites Website[]
+
+  @@unique([domainId, label])
+  @@map("subdomains")
+}
+
+enum WebsiteType {
+  STATIC
+  PHP
+  NODE
+  PYTHON
+}
+
+model Website {
+  id           String      @id @default(cuid())
+  domainId     String?
+  subdomainId  String?
+  hostname     String      @unique @db.VarChar(253)
+  type         WebsiteType
+  rootPath     String      @db.VarChar(512)
+  documentRoot String      @db.VarChar(512)
+  status       SiteStatus  @default(PROVISIONING)
+  phpVersion   String?     @db.VarChar(8)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  domain      Domain?      @relation(fields: [domainId], references: [id], onDelete: Restrict)
+  subdomain   Subdomain?   @relation(fields: [subdomainId], references: [id], onDelete: Restrict)
+  application Application?
+  gitSource   GitSource?
+  deployments Deployment[]
+
+  @@map("websites")
+}
+
+enum ProcessManager {
+  PM2
+  SYSTEMD
+}
+
+enum AppStatus {
+  STOPPED
+  RUNNING
+  CRASHED
+  UNKNOWN
+}
+
+model Application {
+  id             String         @id @default(cuid())
+  websiteId      String         @unique
+  runtime        WebsiteType
+  runtimeVersion String?        @db.VarChar(16)
+  port           Int            @unique
+  startCommand   String         @db.VarChar(512)
+  processManager ProcessManager @default(SYSTEMD)
+  serviceName    String         @unique @db.VarChar(128)
+  /// AES-256-GCM ile şifreli JSON (ortam değişkenleri)
+  envEncrypted   String?        @db.Text
+  status         AppStatus      @default(UNKNOWN)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@map("applications")
+}
+
+model GitSource {
+  id              String   @id @default(cuid())
+  websiteId       String   @unique
+  repoUrl         String   @db.VarChar(512)
+  branch          String   @db.VarChar(255)
+  /// AES-256-GCM ile şifreli erişim token'ı
+  tokenEncrypted  String?  @db.Text
+  buildCommand    String?  @db.VarChar(512)
+  lastCommit      String?  @db.VarChar(64)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@map("git_sources")
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model Deployment {
+  id         String    @id @default(cuid())
+  websiteId  String
+  status     JobStatus @default(QUEUED)
+  commit     String?   @db.VarChar(64)
+  log        String?   @db.MediumText
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, createdAt])
+  @@map("deployments")
+}
+
+model Certificate {
+  id          String    @id @default(cuid())
+  domainId    String
+  /// Sertifikadaki tüm adlar (JSON dizi)
+  names       Json
+  issuer      String?   @db.VarChar(255)
+  status      SslStatus @default(PENDING)
+  issuedAt    DateTime?
+  expiresAt   DateTime?
+  lastError   String?   @db.VarChar(2048)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  domain Domain @relation(fields: [domainId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("certificates")
+}
+
+// ─────────────────────────────── Veritabanları ───────────────────────────────
+
+model ManagedDatabase {
+  id        String   @id @default(cuid())
+  name      String   @unique @db.VarChar(64)
+  charset   String   @default("utf8mb4") @db.VarChar(32)
+  collation String   @default("utf8mb4_unicode_ci") @db.VarChar(64)
+  createdAt DateTime @default(now())
+
+  grants DatabaseGrant[]
+
+  @@map("managed_databases")
+}
+
+model DatabaseUser {
+  id        String   @id @default(cuid())
+  username  String   @unique @db.VarChar(32)
+  host      String   @default("localhost") @db.VarChar(64)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  grants DatabaseGrant[]
+
+  @@map("database_users")
+}
+
+model DatabaseGrant {
+  databaseId String
+  userId     String
+  privileges String @db.VarChar(255)
+
+  database ManagedDatabase @relation(fields: [databaseId], references: [id], onDelete: Cascade)
+  user     DatabaseUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([databaseId, userId])
+  @@map("database_grants")
+}
+
+// ─────────────────────────────── Yedekler ───────────────────────────────
+
+enum BackupKind {
+  FILES
+  DATABASE
+  FULL
+}
+
+model Backup {
+  id         String     @id @default(cuid())
+  kind       BackupKind
+  target     String     @db.VarChar(255)
+  path       String?    @db.VarChar(512)
+  sizeBytes  BigInt?
+  sha256     String?    @db.Char(64)
+  status     JobStatus  @default(QUEUED)
+  error      String?    @db.VarChar(2048)
+  createdAt  DateTime   @default(now())
+  finishedAt DateTime?
+
+  @@index([createdAt])
+  @@map("backups")
+}

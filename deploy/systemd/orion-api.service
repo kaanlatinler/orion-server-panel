@@ -1,0 +1,22 @@
+[Unit]
+Description=Orion Server Panel - API
+After=network.target mysql.service orion-agent.service
+Wants=orion-agent.service
+
+[Service]
+Type=simple
+User=orion
+Group=orion
+WorkingDirectory=/opt/orion/apps/api
+EnvironmentFile=/etc/orion/api.env
+ExecStart=/usr/bin/node dist/main.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/orion
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

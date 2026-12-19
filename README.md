@@ -1,0 +1,76 @@
+# Orion Server Panel
+
+Kişisel VDS yönetim ve hosting kontrol paneli. Tek yönetici, tek sunucu; öncelik güvenlik ve güvenilirlik.
+
+| Katman | Teknoloji | Dizin |
+|---|---|---|
+| Arayüz | Next.js 15 (App Router), TypeScript, Tailwind CSS 4, shadcn/ui yapısı, Recharts, React Hook Form, Zod | `apps/web` |
+| API | NestJS 11, Prisma 6, MySQL 8, Zod | `apps/api` |
+| Server Agent | Go 1.24, Unix socket, gopsutil | `agent` |
+| Kurulum | systemd, Nginx şablonları | `deploy` |
+
+Mimari ve güvenlik modeli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+
+## Durum
+
+| Faz | Kapsam | Durum |
+|---|---|---|
+| 1 | Mimari, veritabanı şeması, kimlik doğrulama, Server Agent, dashboard | ✅ Tamamlandı |
+| 2 | Domain, subdomain, Nginx, SSL | ⏳ |
+| 3 | Static / PHP / Node.js / Python / Git yayınlama | ⏳ |
+| 4 | Dosya, veritabanı, servis ve log yöneticileri | ⏳ |
+| 5 | Yedekleme, geri yükleme, güvenlik testleri | ⏳ |
+| 6 | `install.sh`, `update.sh`, production sertleştirme | ⏳ |
+
+## Faz 1'de çalışanlar
+
+- **Giriş**: Argon2id parola, sunucu taraflı oturum (HttpOnly + SameSite=Strict), CSRF token, IP başına giriş limiti, 5 hatalı denemede 15 dk hesap kilidi.
+- **Kritik işlemlerde yeniden doğrulama**: Sunucuyu yeniden başlatma ve IP listesi değişikliği son 5 dakikada parola ister.
+- **Dashboard**: Agent'tan gerçek sunucu verisi (IP, hostname, OS, kernel, CPU, RAM, disk, uptime, saat), SSE ile ~2 sn'de bir canlı CPU/RAM/disk/ağ, son 30 dk grafik, veritabanından özet sayılar, hızlı işlemler.
+- **Sunucu**: Çekirdek bazında CPU, disk bölümleri, disk G/Ç, çalışan süreçler.
+- **Servisler**: nginx, mysql, php-fpm, ssh, ufw, docker vb. systemd durumu (salt okunur; yönetim Faz 4).
+- **Loglar**: Panel işlem kayıtları (audit log), filtreleme ve sayfalama.
+- **Ayarlar**: Parola değiştirme, aktif oturumlar, IP erişim listesi (kendini kilitleme korumalı), panel varsayılanları.
+- Henüz hazır olmayan modüller sahte veri göstermez; hangi fazda geleceğini belirten bir ekran gösterir.
+
+## Geliştirme ortamı
+
+Gereksinimler: Node.js ≥ 22, Go ≥ 1.24, MySQL 8.
+
+```bash
+npm install
+
+# 1) Veritabanı
+mysql -uroot -e "CREATE DATABASE orion_panel; CREATE USER 'orion'@'localhost' IDENTIFIED BY 'gizli'; GRANT ALL ON orion_panel.* TO 'orion'@'localhost'; GRANT CREATE, DROP, ALTER, REFERENCES, INDEX ON *.* TO 'orion'@'localhost';"
+cp apps/api/.env.example apps/api/.env      # DATABASE_URL, APP_SECRET (openssl rand -hex 32), AGENT_* değerlerini doldurun
+cd apps/api && npx prisma migrate deploy && npx prisma generate && cd ../..
+
+# 2) Agent (geliştirme modu: ayrıcalıklı işlemler kapalı)
+cd agent
+# Linux / WSL / macOS:
+ORION_AGENT_DEV=1 ORION_AGENT_LISTEN=unix:///tmp/orion-agent.sock ORION_AGENT_TOKEN=<32+ karakter> go run ./cmd/orion-agent
+# Windows (PowerShell) — Unix socket yerine yalnızca 127.0.0.1 TCP:
+#   $env:ORION_AGENT_DEV="1"; $env:ORION_AGENT_LISTEN="tcp://127.0.0.1:7070"; $env:ORION_AGENT_TOKEN="<32+ karakter>"; go run ./cmd/orion-agent
+#   ve apps/api/.env içinde AGENT_URL=http://127.0.0.1:7070
+cd ..
+
+# 3) İlk yönetici
+npm run build -w apps/api && npm run admin:create -w apps/api
+
+# 4) Çalıştır (iki terminal)
+npm run dev:api
+npm run dev:web     # http://localhost:3000
+```
+
+## Testler
+
+```bash
+cd agent && go test ./...                 # agent: allowlist, katı parametre çözümleme, token, servis ayrıştırma
+cd apps/api && npm test                   # API birim testleri
+cd apps/api && npm run test:e2e           # + gerçek MySQL ile kimlik doğrulama/CSRF/reauth/IP testleri
+npm run typecheck && npm run build        # tüm proje
+```
+
+## Production kurulumu
+
+Tek komutluk `install.sh` ve `update.sh` Faz 6'da hazırlanacak. `deploy/` altındaki systemd ve Nginx dosyaları bu scriptlerin şablonlarıdır.

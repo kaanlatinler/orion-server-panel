@@ -1,0 +1,53 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { AuditStatus, Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+
+export interface AuditEntry {
+  action: string;
+  status: AuditStatus;
+  userId?: string | null;
+  username?: string | null;
+  ip?: string | null;
+  target?: string | null;
+  message?: string | null;
+  metadata?: Prisma.InputJsonValue;
+}
+
+@Injectable()
+export class AuditService {
+  private readonly logger = new Logger(AuditService.name);
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Audit kaydı yazar. Audit hatası asıl işlemi bozmaz ama loglanır. */
+  async record(entry: AuditEntry): Promise<void> {
+    try {
+      await this.prisma.auditLog.create({
+        data: {
+          action: entry.action,
+          status: entry.status,
+          userId: entry.userId ?? null,
+          username: entry.username ?? null,
+          ip: entry.ip ?? null,
+          target: entry.target?.slice(0, 255) ?? null,
+          message: entry.message?.slice(0, 1024) ?? null,
+          metadata: entry.metadata,
+        },
+      });
+    } catch (err) {
+      this.logger.error(`Audit kaydı yazılamadı: ${entry.action}`, (err as Error).stack);
+    }
+  }
+
+  async list(params: { cursor?: bigint; limit: number; action?: string }) {
+    const rows = await this.prisma.auditLog.findMany({
+      where: params.action ? { action: { startsWith: params.action } } : undefined,
+      orderBy: { id: 'desc' },
+      take: params.limit + 1,
+      ...(params.cursor ? { cursor: { id: params.cursor }, skip: 1 } : {}),
+    });
+    const hasMore = rows.length > params.limit;
+    const items = rows.slice(0, params.limit).map((r) => ({ ...r, id: r.id.toString() }));
+    return { items, nextCursor: hasMore ? items[items.length - 1]?.id ?? null : null };
+  }
+}

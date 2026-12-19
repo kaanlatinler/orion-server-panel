@@ -1,0 +1,10 @@
+{
+  "listen": "unix:///run/orion/agent.sock",
+  "socketGroup": "orion",
+  "allowedUsers": ["orion"],
+  "tokenFile": "/etc/orion/agent.token",
+  "services": ["nginx", "mysql", "ssh", "ufw", "docker", "orion-api", "orion-web"],
+  "servicePatterns": ["^php[0-9]\\.[0-9]-fpm$", "^pm2-[a-z0-9_-]{1,32}$", "^orion-app-[a-z0-9-]{1,64}$"],
+  "diskPath": "/",
+  "allowReboot": true
+}

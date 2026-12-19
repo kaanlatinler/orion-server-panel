@@ -1,0 +1,22 @@
+[Unit]
+Description=Orion Server Panel - Agent (ayrıcalıklı işlemler)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/opt/orion/bin/orion-agent -config /etc/orion/agent.json
+Restart=always
+RestartSec=2
+RuntimeDirectory=orion
+RuntimeDirectoryMode=0750
+# Agent root olarak çalışır ancak dosya sistemi ve çekirdek erişimi kısıtlanır.
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
