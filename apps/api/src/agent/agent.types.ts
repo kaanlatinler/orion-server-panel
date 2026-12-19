@@ -81,6 +81,36 @@ export interface ServiceStatus {
   installed: boolean;
 }
 
+export interface SiteSpec {
+  name: string;
+  serverNames: string[];
+  rootPath: string;
+  documentRoot: string;
+  enabled: boolean;
+  ssl: boolean;
+  forceHttps: boolean;
+  hsts: boolean;
+  kind: 'static';
+}
+
+export interface CertInfo {
+  exists: boolean;
+  names: string[];
+  issuer: string;
+  notBefore: string;
+  notAfter: string;
+  staging: boolean;
+}
+
+export interface PrecheckResult {
+  name: string;
+  dnsIps: string[];
+  dnsOk: boolean;
+  dnsError?: string;
+  httpOk: boolean;
+  httpError?: string;
+}
+
 export interface AgentOps {
   ping: { params: Record<string, never>; result: { version: string; platform: string; capabilities: string[] } };
   'system.info': { params: Record<string, never>; result: SystemInfo };
@@ -93,4 +123,11 @@ export interface AgentOps {
   };
   'system.reboot': { params: { delaySeconds: number }; result: { scheduledAt: string } };
   'service.list': { params: Record<string, never>; result: ServiceStatus[] };
+  'site.apply': { params: SiteSpec; result: { configPath: string; changed: boolean } };
+  'site.remove': { params: { name: string; rootPath: string; archiveFiles: boolean }; result: { archivedTo?: string } };
+  'ssl.info': { params: { name: string }; result: CertInfo };
+  'ssl.precheck': { params: { names: string[]; expectedIps: string[] }; result: PrecheckResult[] };
+  'ssl.issue': { params: { name: string; names: string[]; email: string; staging: boolean; force: boolean }; result: CertInfo };
+  'ssl.renew': { params: { name: string; force: boolean }; result: CertInfo };
+  'ssl.delete': { params: { name: string }; result: { ok: boolean } };
 }

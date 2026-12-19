@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"orion/agent/internal/config"
+	"orion/agent/internal/hosting"
 	"orion/agent/internal/metrics"
 	"orion/agent/internal/ops"
 	"orion/agent/internal/server"
@@ -52,6 +53,7 @@ func run(cfgPath string, log *slog.Logger) error {
 	deps := &ops.Deps{Config: &cfg, Sampler: sampler}
 	ops.RegisterSystem(reg, deps)
 	ops.RegisterServices(reg, deps)
+	ops.RegisterHosting(reg, hosting.NewManager(&cfg))
 
 	srv, err := server.New(&cfg, reg, log)
 	if err != nil {

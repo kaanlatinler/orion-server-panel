@@ -14,7 +14,19 @@ export const settingSchemas = {
       .default('/var/www'),
     defaultPhpVersion: z.string().regex(/^\d\.\d$/, 'Örn. 8.3').default('8.3'),
     defaultNodeVersion: z.string().regex(/^\d{2}$/, 'Örn. 22').default('22'),
+    /** NAT arkasındaki sunucular için DNS kayıtlarında gösterilecek genel IP (boşsa otomatik algılanır). */
+    publicIpv4: z.string().ip({ version: 'v4', message: 'Geçerli bir IPv4 adresi girin.' }).or(z.literal('')).default(''),
+    publicIpv6: z.string().ip({ version: 'v6', message: 'Geçerli bir IPv6 adresi girin.' }).or(z.literal('')).default(''),
   }).strict().default({}),
+  'ssl.general': z
+    .object({
+      email: z.string().trim().email('Geçerli bir e-posta adresi girin.').or(z.literal('')).default(''),
+      /** Let's Encrypt test ortamı (tarayıcıda güvenilmez sertifika üretir, limitlere takılmaz). */
+      staging: z.boolean().default(false),
+      autoRenew: z.boolean().default(true),
+    })
+    .strict()
+    .default({}),
   'security.ipAllowlist': z
     .array(z.string().trim().refine(isValidCidr, (v) => ({ message: `Geçersiz IP/CIDR: ${v}` })))
     .max(64, 'En fazla 64 kayıt eklenebilir.')

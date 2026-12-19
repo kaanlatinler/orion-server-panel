@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
-import { ModulePlanned } from '@/components/module-planned';
+import { DomainsView } from '@/features/hosting/domains-view';
 import { navItem } from '@/lib/navigation';
 
 export const metadata: Metadata = { title: navItem('/domains').label };
 
-export default function Page() {
-  return <ModulePlanned href="/domains" scope={["Alan adı ekleme ve silme", "Site dizini ve Nginx virtual host oluşturma, nginx -t ile test ve güvenli reload", "Siteyi etkinleştirme / devre dışı bırakma, document root değiştirme", "Gerekli DNS A / AAAA kayıtlarının gösterilmesi (DNS otomatik değiştirilmez)"]} />;
+export default async function Page({ searchParams }: { searchParams: Promise<{ add?: string }> }) {
+  const { add } = await searchParams;
+  return <DomainsView initialAdd={add === '1'} />;
 }

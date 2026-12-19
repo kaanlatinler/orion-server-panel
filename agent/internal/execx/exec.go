@@ -20,6 +20,8 @@ import (
 var Binaries = map[string][]string{
 	"systemctl":  {"/usr/bin/systemctl", "/bin/systemctl"},
 	"journalctl": {"/usr/bin/journalctl", "/bin/journalctl"},
+	"nginx":      {"/usr/sbin/nginx", "/usr/bin/nginx"},
+	"certbot":    {"/usr/bin/certbot", "/snap/bin/certbot", "/usr/local/bin/certbot"},
 }
 
 const maxOutput = 4 << 20 // 4 MiB

@@ -16,7 +16,7 @@ Mimari ve güvenlik modeli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 | Faz | Kapsam | Durum |
 |---|---|---|
 | 1 | Mimari, veritabanı şeması, kimlik doğrulama, Server Agent, dashboard | ✅ Tamamlandı |
-| 2 | Domain, subdomain, Nginx, SSL | ⏳ |
+| 2 | Domain, subdomain, Nginx, SSL | ✅ Tamamlandı |
 | 3 | Static / PHP / Node.js / Python / Git yayınlama | ⏳ |
 | 4 | Dosya, veritabanı, servis ve log yöneticileri | ⏳ |
 | 5 | Yedekleme, geri yükleme, güvenlik testleri | ⏳ |
@@ -32,6 +32,15 @@ Mimari ve güvenlik modeli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **Loglar**: Panel işlem kayıtları (audit log), filtreleme ve sayfalama.
 - **Ayarlar**: Parola değiştirme, aktif oturumlar, IP erişim listesi (kendini kilitleme korumalı), panel varsayılanları.
 - Henüz hazır olmayan modüller sahte veri göstermez; hangi fazda geleceğini belirten bir ekran gösterir.
+
+## Faz 2'de çalışanlar
+
+- **Alan adı ekleme**: `/var/www/<alan-adı>/public_html` dizini ve yer tutucu sayfa oluşturulur, Nginx sanal sunucusu `orion-<alan-adı>.conf` olarak yazılır, `nginx -t` ile test edilir ve reload edilir. Test başarısız olursa önceki yapılandırma geri yüklenir ve kayıt değişmez.
+- **Alt alan adı**: Ayrı dizin, ayrı Nginx dosyası, ayrı SSL. Ana alan adına bağlı alt alan adları varken ana alan adı silinemez.
+- **Site işlemleri**: Devre dışı bırakma (ziyaretçiye 503, dosyalar korunur), aktif etme, document root değiştirme (yalnızca site kökü altında), www adresini açıp kapama, yapılandırmayı yeniden uygulama, silme (varsayılan olarak dosyalar `/var/backups/orion/deleted` altına arşivlenir; silme yazılı onay ve parola ister).
+- **DNS**: Panel DNS kaydı değiştirmez. Gerekli A/AAAA kayıtlarını gösterir ve “Kontrol et” ile kayıtların bu sunucuyu gösterip göstermediğini ve HTTP doğrulamasının sunucuya ulaşıp ulaşmadığını denetler. NAT arkasındaki sunucular için genel IP Ayarlar > Genel’den girilebilir.
+- **SSL (Let's Encrypt)**: Oluşturmadan önce DNS + HTTP-01 ön kontrolü; certbot `certonly --webroot`; başarılıysa HTTPS bloğu eklenir ve HTTP → HTTPS yönlendirmesi açılır. Yenileme, silme, otomatik yenileme (6 saatte bir kontrol, bitişe 30 gün kala yenileme), HSTS, test (staging) modu. Certbot hataları Türkçe ve anlaşılır mesaja çevrilir.
+- Agent yalnızca doğrulanmış yapılandırılmış veri alır (alan adı, dizin, seçenekler); Nginx dosyasını kendi şablonundan üretir. Orion'a ait olmayan Nginx dosyalarına dokunmaz.
 
 ## Geliştirme ortamı
 

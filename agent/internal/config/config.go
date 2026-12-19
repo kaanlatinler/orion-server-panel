@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -28,8 +29,18 @@ type Config struct {
 	DiskPath string `json:"diskPath"`
 	// AllowReboot: sunucu yeniden başlatma işlemine izin verilsin mi.
 	AllowReboot bool `json:"allowReboot"`
-	// Dev: geliştirme modu (TCP dinleme izni, ayrıcalıklı işlemler devre dışı).
+	// Dev: geliştirme modu (TCP dinleme izni, yeniden başlatma devre dışı).
 	Dev bool `json:"dev"`
+
+	// Hosting yolları (Faz 2).
+	SiteRoots         []string `json:"siteRoots"`
+	SiteUser          string   `json:"siteUser"`
+	NginxAvailableDir string   `json:"nginxAvailableDir"`
+	NginxEnabledDir   string   `json:"nginxEnabledDir"`
+	AcmeRoot          string   `json:"acmeRoot"`
+	LetsEncryptDir    string   `json:"letsEncryptDir"`
+	TrashDir          string   `json:"trashDir"`
+	DNSResolvers      []string `json:"dnsResolvers"`
 
 	Token            string           `json:"-"`
 	CompiledPatterns []*regexp.Regexp `json:"-"`
@@ -46,6 +57,15 @@ func Default() Config {
 		ServicePatterns: []string{`^php[0-9]\.[0-9]-fpm$`, `^pm2-[a-z0-9_-]{1,32}$`, `^orion-app-[a-z0-9-]{1,64}$`},
 		DiskPath:        "/",
 		AllowReboot:     true,
+
+		SiteRoots:         []string{"/var/www"},
+		SiteUser:          "www-data",
+		NginxAvailableDir: "/etc/nginx/sites-available",
+		NginxEnabledDir:   "/etc/nginx/sites-enabled",
+		AcmeRoot:          "/var/www/letsencrypt",
+		LetsEncryptDir:    "/etc/letsencrypt",
+		TrashDir:          "/var/backups/orion/deleted",
+		DNSResolvers:      []string{"1.1.1.1:53", "8.8.8.8:53"},
 	}
 }
 
@@ -105,6 +125,14 @@ func (c *Config) validate() error {
 		if !serviceNameRe.MatchString(s) {
 			return fmt.Errorf("geçersiz servis adı: %q", s)
 		}
+	}
+	for _, p := range append([]string{c.NginxAvailableDir, c.NginxEnabledDir, c.AcmeRoot, c.LetsEncryptDir, c.TrashDir}, c.SiteRoots...) {
+		if !filepath.IsAbs(p) || filepath.Clean(p) != p || p == "/" {
+			return fmt.Errorf("geçersiz yol (mutlak, temiz ve kök dışı olmalı): %q", p)
+		}
+	}
+	if len(c.SiteRoots) == 0 {
+		return errors.New("en az bir site kök dizini (siteRoots) gerekli")
 	}
 	c.CompiledPatterns = c.CompiledPatterns[:0]
 	for _, p := range c.ServicePatterns {

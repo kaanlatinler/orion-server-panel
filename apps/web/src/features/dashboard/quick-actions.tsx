@@ -10,7 +10,7 @@ const linkCls = 'flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px
 export function QuickActions({ hostname }: { hostname?: string }) {
   const [rebootOpen, setRebootOpen] = useState(false);
   const links = [
-    { href: '/domains', icon: Globe, label: 'Yeni alan adı ekle' },
+    { href: '/domains?add=1', icon: Globe, label: 'Yeni alan adı ekle' },
     { href: '/websites', icon: AppWindow, label: 'Yeni web sitesi yayınla' },
     { href: '/databases', icon: Database, label: 'Yeni veritabanı oluştur' },
     { href: '/services', icon: Activity, label: 'Servisleri görüntüle' },

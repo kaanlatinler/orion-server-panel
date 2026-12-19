@@ -21,6 +21,8 @@ const schema = z.object({
   defaultSiteRoot: z.string().regex(/^\/(?:[a-zA-Z0-9._-]+\/?)+$/, 'Mutlak ve güvenli bir dizin yolu girin.'),
   defaultPhpVersion: z.string().regex(/^\d\.\d$/, 'Örn. 8.3'),
   defaultNodeVersion: z.string().regex(/^\d{2}$/, 'Örn. 22'),
+  publicIpv4: z.union([z.literal(''), z.string().ip({ version: 'v4', message: 'Geçerli bir IPv4 adresi girin.' })]),
+  publicIpv6: z.union([z.literal(''), z.string().ip({ version: 'v6', message: 'Geçerli bir IPv6 adresi girin.' })]),
 });
 type Form = z.infer<typeof schema>;
 
@@ -30,6 +32,8 @@ const FIELDS: Array<{ name: keyof Form; label: string; hint: string; mono?: bool
   { name: 'defaultSiteRoot', label: 'Varsayılan site dizini', hint: 'Yeni sitelerin oluşturulacağı kök dizin.', mono: true },
   { name: 'defaultPhpVersion', label: 'Varsayılan PHP sürümü', hint: 'Yeni PHP siteleri için.', mono: true },
   { name: 'defaultNodeVersion', label: 'Varsayılan Node.js sürümü', hint: 'Yeni Node.js uygulamaları için (ana sürüm).', mono: true },
+  { name: 'publicIpv4', label: 'Genel IPv4 adresi', hint: 'Boş bırakılırsa otomatik algılanır. DNS kayıtlarında gösterilir.', mono: true, placeholder: 'Otomatik' },
+  { name: 'publicIpv6', label: 'Genel IPv6 adresi', hint: 'Boş bırakılırsa otomatik algılanır (varsa).', mono: true, placeholder: 'Otomatik' },
 ];
 
 export function GeneralSettings() {
@@ -45,6 +49,8 @@ export function GeneralSettings() {
     onSuccess: () => {
       toast.success('Ayarlar kaydedildi.');
       void qc.invalidateQueries({ queryKey: ['settings'] });
+      void qc.invalidateQueries({ queryKey: ['hosting-addresses'] });
+      void qc.invalidateQueries({ queryKey: ['dns'] });
     },
     onError: (err) => toast.error(errorMessage(err)),
   });

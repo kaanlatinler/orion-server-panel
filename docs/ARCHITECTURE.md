@@ -65,6 +65,13 @@ Orion, tek bir VDS üzerinde çalışan, tek yöneticili bir sunucu ve hosting k
 - Hassas veriler (Git token, DB parolaları) **AES-256-GCM** ile şifrelenir; anahtar `/etc/orion/secret.key`.
 - Tüm durum değiştiren işlemler `audit_logs` tablosuna yazılır (kullanıcı, IP, işlem, hedef, sonuç).
 
+### 2.4 Nginx ve SSL işlemleri (Faz 2)
+- API agent'a ham yapılandırma göndermez; `SiteSpec` (ad, server_name listesi, kök dizin, document root, ssl/forceHttps/hsts) gönderir. Agent her alanı yeniden doğrular (hostname regex, dizinin `siteRoots` altında olması, sembolik bağlantı ile dışarı kaçış kontrolü).
+- Yapılandırma Go `text/template` ile üretilir, atomik yazılır (`*.tmp` + rename), `sites-enabled` altına link verilir, `nginx -t` çalıştırılır; başarısızsa önceki dosya/link geri yüklenir ve hata API'ye döner.
+- Agent yalnızca ilk satırında Orion işaretçisi olan dosyaları değiştirir/siler; kurulu diğer siteler etkilenmez.
+- SSL: ACME webroot `/var/www/letsencrypt`. Agent ön kontrolde bir doğrulama dosyası yazar, DNS'i (1.1.1.1, 8.8.8.8, sistem çözümleyici) ve HTTP erişimini test eder. Certbot `certonly --webroot --non-interactive` ile, sabit argüman listesiyle çağrılır; kullanıcı girdisi shell'e gitmez.
+- Silinen sitelerin dosyaları varsayılan olarak `/var/backups/orion/deleted/<ad>-<zaman>` altına taşınır.
+
 ## 3. API standartları
 - Önek: `/api/v1`.
 - Hata formatı:
@@ -91,7 +98,7 @@ Ayrıntı: `apps/api/prisma/schema.prisma`.
 
 ## 6. Fazlar
 1. **Altyapı** — mimari, şema, kimlik doğrulama, Agent, dashboard. ✅
-2. Domain / subdomain / Nginx / SSL.
+2. **Domain / subdomain / Nginx / SSL** ✅
 3. Website yayınlama (static, PHP, Node.js, Python, Git).
 4. File / Database / Service / Log yöneticileri.
 5. Yedekleme, geri yükleme, audit, güvenlik testleri.

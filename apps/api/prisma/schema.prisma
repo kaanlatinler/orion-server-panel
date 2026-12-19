@@ -104,19 +104,23 @@ enum SslStatus {
 
 model Domain {
   id           String     @id @default(cuid())
+  /// ASCII (punycode) tam alan adı
   name         String     @unique @db.VarChar(253)
+  /// Site kök dizini: <siteRoot>/<name>
+  rootPath     String     @db.VarChar(512)
   documentRoot String     @db.VarChar(512)
   status       SiteStatus @default(PROVISIONING)
   sslStatus    SslStatus  @default(NONE)
   forceHttps   Boolean    @default(false)
+  hsts         Boolean    @default(false)
   withWww      Boolean    @default(true)
-  lastError    String?    @db.VarChar(2048)
+  lastError    String?    @db.Text
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  subdomains   Subdomain[]
-  websites     Website[]
-  certificates Certificate[]
+  subdomains  Subdomain[]
+  websites    Website[]
+  certificate Certificate?
 
   @@map("domains")
 }
@@ -126,16 +130,19 @@ model Subdomain {
   domainId     String
   label        String     @db.VarChar(63)
   fqdn         String     @unique @db.VarChar(253)
+  rootPath     String     @db.VarChar(512)
   documentRoot String     @db.VarChar(512)
   status       SiteStatus @default(PROVISIONING)
   sslStatus    SslStatus  @default(NONE)
   forceHttps   Boolean    @default(false)
-  lastError    String?    @db.VarChar(2048)
+  hsts         Boolean    @default(false)
+  lastError    String?    @db.Text
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  domain   Domain    @relation(fields: [domainId], references: [id], onDelete: Restrict)
-  websites Website[]
+  domain      Domain       @relation(fields: [domainId], references: [id], onDelete: Restrict)
+  websites    Website[]
+  certificate Certificate?
 
   @@unique([domainId, label])
   @@map("subdomains")
@@ -242,20 +249,28 @@ model Deployment {
   @@map("deployments")
 }
 
+/// Let's Encrypt sertifikası. Certbot sertifika adı = hostname.
 model Certificate {
-  id          String    @id @default(cuid())
-  domainId    String
+  id                 String    @id @default(cuid())
+  hostname           String    @unique @db.VarChar(253)
+  domainId           String?   @unique
+  subdomainId        String?   @unique
   /// Sertifikadaki tüm adlar (JSON dizi)
-  names       Json
-  issuer      String?   @db.VarChar(255)
-  status      SslStatus @default(PENDING)
-  issuedAt    DateTime?
-  expiresAt   DateTime?
-  lastError   String?   @db.VarChar(2048)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  names              Json
+  issuer             String?   @db.VarChar(255)
+  status             SslStatus @default(PENDING)
+  staging            Boolean   @default(false)
+  autoRenew          Boolean   @default(true)
+  issuedAt           DateTime?
+  expiresAt          DateTime?
+  lastError          String?   @db.Text
+  lastCheckedAt      DateTime?
+  lastRenewAttemptAt DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  domain Domain @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  domain    Domain?    @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  subdomain Subdomain? @relation(fields: [subdomainId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
   @@map("certificates")
