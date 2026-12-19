@@ -27,7 +27,7 @@ const ACTION_LABELS: Record<string, string> = {
   'system.reboot': 'Sunucu yeniden başlatma',
 };
 
-export function AuditLogView() {
+export function AuditLogView({ embedded = false }: { embedded?: boolean }) {
   const [filter, setFilter] = useState('');
   const action = useDeferredValue(filter.trim().toLowerCase());
   const valid = /^[a-z0-9._-]*$/.test(action);
@@ -47,18 +47,14 @@ export function AuditLogView() {
   });
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
 
-  return (
-    <PageContainer>
-      <PageHeader
-        title="Loglar"
-        description="Panelde yapılan tüm işlemlerin kaydı (audit log). Site, Nginx ve servis logları Faz 4'te eklenecek."
-        actions={
-          <div className="relative">
+  const search = (
+    <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input className="w-64 pl-8" placeholder="İşleme göre filtrele (ör. auth)" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
-        }
-      />
+  );
+  const body = (
+    <>
       {q.isError ? (
         <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} />
       ) : (
@@ -108,6 +104,20 @@ export function AuditLogView() {
           )}
         </Card>
       )}
+    </>
+  );
+  if (embedded) {
+    return (
+      <div className="space-y-3">
+        <div className="flex justify-end">{search}</div>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <PageContainer>
+      <PageHeader title="İşlem kayıtları" description="Panelde yapılan tüm işlemlerin kaydı (audit log)." actions={search} />
+      {body}
     </PageContainer>
   );
 }

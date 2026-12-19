@@ -1,13 +1,15 @@
-import { Body, Controller, Get, HttpCode, MessageEvent, Post, Query, Sse } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, MessageEvent, Param, Post, Query, Sse } from '@nestjs/common';
 import { AuditStatus } from '@prisma/client';
 import { interval, map, merge, Observable } from 'rxjs';
 import { z } from 'zod';
 import { AgentClient } from '../agent/agent.client';
+import type { ServiceAction } from '../agent/agent.types';
 import { AuditService } from '../audit/audit.service';
 import { AppError } from '../common/app-error';
 import { ClientIp, CurrentAuth, RequireReauth } from '../common/decorators';
 import type { AuthContext } from '../common/types';
 import { parseBody } from '../common/zod';
+import { dropEmpty, journalQuerySchema } from '../logs/log-query';
 import { MetricsHub } from './metrics.hub';
 
 const processQuery = z.object({
@@ -19,6 +21,9 @@ const rebootSchema = z.object({
   confirm: z.string().min(1, 'Onay için sunucu adını yazın.'),
   delaySeconds: z.number().int().min(0).max(300).default(5),
 });
+
+const serviceName = z.string().regex(/^[a-zA-Z0-9@._-]{1,128}$/, 'Geçersiz servis adı.');
+const serviceActionSchema = z.enum(['start', 'restart', 'reload'], { message: 'Geçersiz işlem.' });
 
 @Controller('system')
 export class SystemController {
@@ -76,6 +81,36 @@ export class SystemController {
   @Get('services')
   services() {
     return this.agent.call('service.list', {});
+  }
+
+  @Get('services/:name/logs')
+  serviceLogs(@Param('name') name: string, @Query() query: unknown) {
+    const q = parseBody(journalQuerySchema, dropEmpty(query));
+    return this.agent.call('service.logs', { name: parseBody(serviceName, name), ...q });
+  }
+
+  /** Servis durdurmak erişimi etkileyebileceği için yeniden doğrulama ister. */
+  @RequireReauth()
+  @Post('services/:name/stop')
+  stopService(@CurrentAuth() auth: AuthContext, @ClientIp() ip: string, @Param('name') name: string) {
+    return this.serviceAction(auth, ip, parseBody(serviceName, name), 'stop');
+  }
+
+  @Post('services/:name/:action')
+  service(@CurrentAuth() auth: AuthContext, @ClientIp() ip: string, @Param('name') name: string, @Param('action') action: string) {
+    return this.serviceAction(auth, ip, parseBody(serviceName, name), parseBody(serviceActionSchema, action));
+  }
+
+  private async serviceAction(auth: AuthContext, ip: string, name: string, action: ServiceAction) {
+    const base = { action: `service.${action}`, userId: auth.userId, username: auth.username, ip, target: name };
+    try {
+      const result = await this.agent.call('service.action', { name, action });
+      await this.audit.record({ ...base, status: AuditStatus.SUCCESS });
+      return result;
+    } catch (err) {
+      await this.audit.record({ ...base, status: AuditStatus.FAILURE, message: (err as Error).message });
+      throw err;
+    }
   }
 
   @RequireReauth()

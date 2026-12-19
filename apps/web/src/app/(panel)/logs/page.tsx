@@ -1,8 +1,13 @@
 import type { Metadata } from 'next';
-import { AuditLogView } from '@/features/settings/audit-log-view';
+import { Suspense } from 'react';
+import { LogsView } from '@/features/logs/logs-view';
 
 export const metadata: Metadata = { title: 'Loglar' };
 
 export default function Page() {
-  return <AuditLogView />;
+  return (
+    <Suspense>
+      <LogsView />
+    </Suspense>
+  );
 }

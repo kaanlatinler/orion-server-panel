@@ -26,6 +26,8 @@ type RunAsOptions struct {
 	As      Identity
 	Timeout time.Duration
 	Output  io.Writer
+	// Stdin, isteğe bağlı standart girdi.
+	Stdin io.Reader
 	// ExtraFiles, alt sürece 3, 4, ... numaralı dosya tanımlayıcıları olarak verilir.
 	ExtraFiles []*os.File
 }
@@ -52,6 +54,7 @@ func RunAs(ctx context.Context, o RunAsOptions) (int, error) {
 	if o.Output != nil {
 		cmd.Stdout, cmd.Stderr = o.Output, o.Output
 	}
+	cmd.Stdin = o.Stdin
 	cmd.ExtraFiles = o.ExtraFiles
 	cmd.SysProcAttr = sysProcAttr(o.As)
 	if err := cmd.Start(); err != nil {
@@ -75,4 +78,3 @@ func RunAs(ctx context.Context, o RunAsOptions) (int, error) {
 		return -1, fmt.Errorf("komut zaman aşımına uğradı veya iptal edildi (%s)", o.Timeout)
 	}
 }
-

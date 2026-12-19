@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"time"
@@ -27,6 +28,9 @@ var Binaries = map[string][]string{
 	"useradd":    {"/usr/sbin/useradd"},
 	"usermod":    {"/usr/sbin/usermod"},
 	"composer":   {"/usr/local/bin/composer", "/usr/bin/composer"},
+	"mysql":      {"/usr/bin/mysql"},
+	"sshd":       {"/usr/sbin/sshd"},
+	"mysqldump":  {"/usr/bin/mysqldump"},
 }
 
 func init() {
@@ -84,6 +88,41 @@ func Resolve(name string) (string, error) {
 }
 
 // Run, programı verilen argümanlarla çalıştırır. Sıfır olmayan çıkış kodu hata sayılmaz; Result.ExitCode'a bakılır.
+// RunIO, Run gibidir ancak standart girdi verilebilir ve standart çıktı bir yazıcıya aktarılır
+// (ör. veritabanı içe/dışa aktarma). stdout nil ise çıktı Result.Stdout'a alınır.
+func RunIO(ctx context.Context, timeout time.Duration, stdin io.Reader, stdout io.Writer, name string, args ...string) (Result, error) {
+	bin, err := Resolve(name)
+	if err != nil {
+		return Result{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8", "HOME=/root"}
+	cmd.Stdin = stdin
+	out := &limitedBuffer{max: maxOutput}
+	stderr := &limitedBuffer{max: maxOutput}
+	if stdout != nil {
+		cmd.Stdout = stdout
+	} else {
+		cmd.Stdout = out
+	}
+	cmd.Stderr = stderr
+	err = cmd.Run()
+	res := Result{Stdout: out.buf.String(), Stderr: stderr.buf.String()}
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &exitErr):
+		res.ExitCode = exitErr.ExitCode()
+	case ctx.Err() != nil:
+		return res, fmt.Errorf("%s zaman aşımına uğradı (%s)", name, timeout)
+	default:
+		return res, err
+	}
+	return res, nil
+}
+
 func Run(ctx context.Context, timeout time.Duration, name string, args ...string) (Result, error) {
 	bin, err := Resolve(name)
 	if err != nil {

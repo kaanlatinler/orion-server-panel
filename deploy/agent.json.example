@@ -1,25 +1,58 @@
 {
   "listen": "unix:///run/orion/agent.sock",
   "socketGroup": "orion",
-  "allowedUsers": ["orion"],
+  "allowedUsers": [
+    "orion"
+  ],
   "tokenFile": "/etc/orion/agent.token",
-  "services": ["nginx", "mysql", "ssh", "ufw", "docker", "orion-api", "orion-web"],
-  "servicePatterns": ["^php[0-9]\\.[0-9]-fpm$", "^pm2-[a-z0-9_-]{1,32}$", "^orion-app-[a-z0-9-]{1,64}$"],
+  "services": [
+    "nginx",
+    "mysql",
+    "ssh",
+    "ufw",
+    "docker",
+    "orion-api",
+    "orion-web"
+  ],
+  "criticalServices": [
+    "ssh",
+    "nginx",
+    "mysql",
+    "orion-api",
+    "orion-web"
+  ],
+  "servicePatterns": [
+    "^php[0-9]\\.[0-9]-fpm$",
+    "^pm2-[a-z0-9_-]{1,32}$",
+    "^orion-app-[a-z0-9-]{1,64}$"
+  ],
   "diskPath": "/",
   "allowReboot": true,
-  "siteRoots": ["/var/www"],
+  "siteRoots": [
+    "/var/www"
+  ],
   "siteUser": "www-data",
   "nginxAvailableDir": "/etc/nginx/sites-available",
   "nginxEnabledDir": "/etc/nginx/sites-enabled",
   "acmeRoot": "/var/www/letsencrypt",
   "letsEncryptDir": "/etc/letsencrypt",
   "trashDir": "/var/backups/orion/deleted",
-  "dnsResolvers": ["1.1.1.1:53", "8.8.8.8:53"],
+  "dnsResolvers": [
+    "1.1.1.1:53",
+    "8.8.8.8:53"
+  ],
   "uploadDir": "/var/lib/orion/uploads",
   "runtimesDir": "/opt/orion/runtimes",
   "appEnvDir": "/etc/orion/apps",
   "systemdUnitDir": "/etc/systemd/system",
   "phpDir": "/etc/php",
   "phpRunDir": "/run/php",
-  "nodeDistUrl": "https://nodejs.org/dist"
+  "nodeDistUrl": "https://nodejs.org/dist",
+  "mysqlDefaultsFile": "",
+  "mysqlProtectedDatabases": [
+    "orion_panel"
+  ],
+  "mysqlProtectedUsers": [
+    "orion"
+  ]
 }

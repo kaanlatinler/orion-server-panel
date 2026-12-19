@@ -24,6 +24,8 @@ type ServiceStatus struct {
 	MemoryBytes uint64 `json:"memoryBytes"`
 	Since       string `json:"since"`
 	Installed   bool   `json:"installed"`
+	// Critical: panelden durdurulamaz (yalnızca yeniden başlatılabilir).
+	Critical bool `json:"critical"`
 }
 
 var showProps = "Id,Description,LoadState,ActiveState,SubState,UnitFileState,MainPID,MemoryCurrent,ActiveEnterTimestamp"
@@ -38,7 +40,11 @@ func RegisterServices(r *Registry, d *Deps) {
 		if err != nil {
 			return nil, err
 		}
-		return showServices(ctx, names)
+		list, err := showServices(ctx, names)
+		for i := range list {
+			list[i].Critical = d.Config.ServiceCritical(list[i].Name)
+		}
+		return list, err
 	})
 }
 

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"orion/agent/internal/config"
 )
@@ -189,5 +190,84 @@ func TestExtractZip(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(outside, "x.txt")); err == nil {
 		t.Error("dosya hedef dışına yazıldı")
+	}
+}
+
+func TestCleanRel(t *testing.T) {
+	ok := map[string]string{"": ".", "/": ".", "public_html": "public_html", "/a/b/": "a/b", "a//b/./c": "a/b/c"}
+	for in, want := range ok {
+		got, err := CleanRel(in)
+		if err != nil || got != want {
+			t.Errorf("CleanRel(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"../etc", "a/../../b", "a/..", "a\x00b", "a\\b", "a\nb"} {
+		if _, err := CleanRel(bad); err == nil {
+			t.Errorf("CleanRel(%q) kabul edildi", bad)
+		}
+	}
+}
+
+func TestFSRequestValidate(t *testing.T) {
+	s := "x"
+	bad := []FSRequest{
+		{Action: "rm"},
+		{Action: "delete", Paths: []string{"."}},
+		{Action: "delete"},
+		{Action: "write", Path: "logs/access.log", Content: &s},
+		{Action: "write", Path: "a.txt"},
+		{Action: "list", Path: ".", Content: &s},
+		{Action: "rename", Path: "a", To: "logs/a"},
+		{Action: "mkdir", Path: "."},
+		{Action: "zip", Paths: []string{"a"}},
+	}
+	for i, r := range bad {
+		if err := r.validate(); err == nil {
+			t.Errorf("%d: geçersiz istek kabul edildi: %+v", i, r)
+		}
+	}
+	good := []FSRequest{
+		{Action: "list", Path: "/"},
+		{Action: "list", Path: "logs"},
+		{Action: "read", Path: "logs/access.log"},
+		{Action: "write", Path: "public_html/index.html", Content: &s},
+		{Action: "zip", Paths: []string{"public_html"}, To: "public_html/yedek.zip"},
+		{Action: "unzip", Path: "public_html/a.zip", To: "."},
+	}
+	for i, r := range good {
+		if err := r.validate(); err != nil {
+			t.Errorf("%d: geçerli istek reddedildi: %v", i, err)
+		}
+	}
+}
+
+func TestSiteLogParsing(t *testing.T) {
+	data := []byte(`1.2.3.4 - - [19/Dec/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 12 "-" "curl"
+1.2.3.4 - - [19/Dec/2026:10:05:00 +0000] "GET /x HTTP/1.1" 404 12 "-" "curl"
+1.2.3.4 - - [19/Dec/2026:10:10:00 +0000] "GET /boom HTTP/1.1" 502 12 "-" "curl"
+`)
+	all := FilterLogLines("access", data, SiteLogQuery{})
+	if len(all) != 3 || all[1].Level != "warn" || all[2].Level != "error" || all[0].Time != "2026-12-19T10:00:00Z" {
+		t.Fatalf("access: %+v", all)
+	}
+	since, _ := time.Parse(time.RFC3339, "2026-12-19T10:04:00Z")
+	until, _ := time.Parse(time.RFC3339, "2026-12-19T10:06:00Z")
+	if got := FilterLogLines("access", data, SiteLogQuery{Since: since, Until: until}); len(got) != 1 || !strings.Contains(got[0].Text, "/x") {
+		t.Fatalf("tarih aralığı: %+v", got)
+	}
+	if got := FilterLogLines("access", data, SiteLogQuery{MinLevel: 3}); len(got) != 1 {
+		t.Fatalf("seviye: %+v", got)
+	}
+	php := []byte("[19-Dec-2026 10:00:00 UTC] PHP Fatal error:  boom in /x.php:3\nStack trace:\n#0 {main}\n[19-Dec-2026 10:01:00 UTC] PHP Warning:  hmm\n")
+	got := FilterLogLines("php", php, SiteLogQuery{MinLevel: 3})
+	if len(got) != 3 || got[1].Text != "Stack trace:" || got[1].Level != "error" {
+		t.Fatalf("php çok satırlı: %+v", got)
+	}
+	if got := FilterLogLines("php", php, SiteLogQuery{Grep: "HMM"}); len(got) != 1 {
+		t.Fatalf("grep: %+v", got)
+	}
+	_, lvl := ParseLogLine("error", "2026/12/19 10:00:00 [crit] 1#1: x")
+	if lvl != "error" {
+		t.Fatalf("error seviyesi: %s", lvl)
 	}
 }

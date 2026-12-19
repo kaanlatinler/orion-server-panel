@@ -59,11 +59,11 @@ func (m *Manager) fpmRunning(ctx context.Context, v string) bool {
 
 // PHPSettings, havuz başına izin verilen PHP ayarlarıdır (her biri doğrulanır).
 type PHPSettings struct {
-	MemoryLimitMB     int  `json:"memoryLimitMb"`
-	UploadMaxMB       int  `json:"uploadMaxMb"`
-	MaxExecutionTime  int  `json:"maxExecutionTime"`
-	MaxChildren       int  `json:"maxChildren"`
-	DisplayErrors     bool `json:"displayErrors"`
+	MemoryLimitMB    int  `json:"memoryLimitMb"`
+	UploadMaxMB      int  `json:"uploadMaxMb"`
+	MaxExecutionTime int  `json:"maxExecutionTime"`
+	MaxChildren      int  `json:"maxChildren"`
+	DisplayErrors    bool `json:"displayErrors"`
 }
 
 func (s *PHPSettings) normalize() error {

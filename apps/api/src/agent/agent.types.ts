@@ -79,6 +79,7 @@ export interface ServiceStatus {
   memoryBytes: number;
   since: string;
   installed: boolean;
+  critical: boolean;
 }
 
 export interface SiteSpec {
@@ -196,6 +197,78 @@ export interface PrecheckResult {
   httpError?: string;
 }
 
+// ---------------------------------------------------------------- Faz 4: dosya yöneticisi
+export interface FsEntry {
+  name: string;
+  type: 'file' | 'dir' | 'symlink' | 'other';
+  size: number;
+  mode: string;
+  octal: string;
+  owner: string;
+  group: string;
+  modTime: string;
+  target?: string;
+}
+
+export interface FsList {
+  path: string;
+  entries: FsEntry[];
+  truncated: boolean;
+  writable: boolean;
+}
+
+export interface FsFile {
+  path: string;
+  size: number;
+  binary: boolean;
+  tooBig: boolean;
+  content: string;
+  mode: string;
+  modTime: string;
+}
+
+export interface FsResult {
+  ok: boolean;
+  count?: number;
+  bytes?: number;
+  path?: string;
+}
+
+export interface FsParams {
+  name: string;
+  rootPath: string;
+  path: string;
+  paths?: string[];
+  to?: string;
+  content?: string;
+  create?: boolean;
+}
+
+// ---------------------------------------------------------------- Faz 4: veritabanları
+export interface DbInfo {
+  name: string;
+  sizeBytes: number;
+  tables: number;
+  protected: boolean;
+}
+export interface DbUserInfo {
+  user: string;
+  host: string;
+  protected: boolean;
+}
+export interface DbGrantInfo {
+  user: string;
+  host: string;
+  database: string;
+  privileges: string[];
+}
+export interface DbOverview {
+  version: string;
+  databases: DbInfo[];
+  users: DbUserInfo[];
+  grants: DbGrantInfo[];
+}
+
 export interface AgentOps {
   ping: { params: Record<string, never>; result: { version: string; platform: string; capabilities: string[] } };
   'system.info': { params: Record<string, never>; result: SystemInfo };
@@ -208,6 +281,13 @@ export interface AgentOps {
   };
   'system.reboot': { params: { delaySeconds: number }; result: { scheduledAt: string } };
   'service.list': { params: Record<string, never>; result: ServiceStatus[] };
+  'service.action': { params: { name: string; action: ServiceAction }; result: { service: ServiceStatus; message?: string } };
+  'service.logs': { params: JournalQuery & { name: string }; result: JournalResult };
+  'app.journal': { params: JournalQuery & { host: string }; result: JournalResult };
+  'site.logs': {
+    params: LogQuery & { name: string; rootPath: string; file: SiteLogFile; offset?: number; inode?: number };
+    result: SiteLogResult;
+  };
   'site.apply': { params: SiteSpec; result: { configPath: string; changed: boolean } };
   'site.remove': { params: { name: string; rootPath: string; archiveFiles: boolean }; result: { archivedTo?: string } };
   'ssl.info': { params: { name: string }; result: CertInfo };
@@ -233,4 +313,62 @@ export interface AgentOps {
   'job.status': { params: { id: string; offset: number }; result: JobStatus };
   'job.cancel': { params: { id: string }; result: { ok: boolean } };
   'port.check': { params: { port: number }; result: { free: boolean } };
+  'fs.list': { params: FsParams; result: FsList };
+  'fs.read': { params: FsParams; result: FsFile };
+  'fs.write': { params: FsParams; result: FsResult };
+  'fs.mkdir': { params: FsParams; result: FsResult };
+  'fs.delete': { params: FsParams; result: FsResult };
+  'fs.rename': { params: FsParams; result: FsResult };
+  'fs.zip': { params: FsParams; result: FsResult };
+  'fs.unzip': { params: FsParams; result: FsResult };
+  'fs.download': { params: FsParams; result: { file: string; name: string; kind: 'file' | 'zip'; size: number } };
+  'db.list': { params: Record<string, never>; result: DbOverview };
+  'db.create': { params: { name: string; charset?: string; collation?: string }; result: { ok: boolean } };
+  'db.drop': { params: { name: string }; result: { ok: boolean } };
+  'db.user.create': { params: { user: string; host: string; password: string }; result: { ok: boolean } };
+  'db.user.drop': { params: { user: string; host: string }; result: { ok: boolean } };
+  'db.user.password': { params: { user: string; host: string; password: string }; result: { ok: boolean } };
+  'db.grant': { params: { user: string; host: string; database: string; level: 'ALL' | 'READ' }; result: { ok: boolean } };
+  'db.revoke': { params: { user: string; host: string; database: string }; result: { ok: boolean } };
+  'db.export': { params: { name: string }; result: { file: string; size: number; name: string } };
+  'db.import': { params: { name: string; source: string }; result: { ok: boolean; bytes: number } };
+}
+
+export type ServiceAction = 'start' | 'stop' | 'restart' | 'reload';
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+export type SiteLogFile = 'access' | 'error' | 'php';
+
+export interface LogQuery {
+  lines?: number;
+  /** RFC3339 */
+  since?: string;
+  until?: string;
+  grep?: string;
+  minLevel?: LogLevel;
+}
+
+export interface JournalQuery extends LogQuery {
+  cursor?: string;
+}
+
+export interface LogLine {
+  time?: string;
+  level: LogLevel;
+  text: string;
+}
+
+export interface JournalResult {
+  lines: LogLine[];
+  cursor?: string;
+  truncated: boolean;
+}
+
+export interface SiteLogResult {
+  lines: LogLine[];
+  offset: number;
+  inode: number;
+  size: number;
+  exists: boolean;
+  truncated: boolean;
+  rotated: boolean;
 }

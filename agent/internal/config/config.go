@@ -23,6 +23,9 @@ type Config struct {
 	TokenFile string `json:"tokenFile"`
 	// Services: yönetilmesine izin verilen systemd servisleri (".service" eki olmadan).
 	Services []string `json:"services"`
+	// CriticalServices: panelin erişimi için gerekli servisler. Panelden durdurulamaz,
+	// yalnızca (yapılandırma testi geçerse) yeniden başlatılabilir.
+	CriticalServices []string `json:"criticalServices"`
 	// ServicePatterns: ek servis adı desenleri (ör. "^php[0-9]\\.[0-9]-fpm$").
 	ServicePatterns []string `json:"servicePatterns"`
 	// DiskPath: özet disk kullanımı için bağlama noktası.
@@ -58,6 +61,12 @@ type Config struct {
 	// NodeDistURL: Node.js resmi dağıtım adresi.
 	NodeDistURL string `json:"nodeDistUrl"`
 
+	// MySQL yönetimi (Faz 4). Boşsa root, Unix socket üzerinden auth_socket ile bağlanır.
+	MySQLDefaultsFile string `json:"mysqlDefaultsFile"`
+	// Panelin dokunamayacağı veritabanları ve kullanıcılar (sistem olanlara ek olarak).
+	MySQLProtectedDatabases []string `json:"mysqlProtectedDatabases"`
+	MySQLProtectedUsers     []string `json:"mysqlProtectedUsers"`
+
 	Token            string           `json:"-"`
 	CompiledPatterns []*regexp.Regexp `json:"-"`
 }
@@ -65,14 +74,15 @@ type Config struct {
 // Default, production için güvenli varsayılanlardır.
 func Default() Config {
 	return Config{
-		Listen:          "unix:///run/orion/agent.sock",
-		SocketGroup:     "orion",
-		AllowedUsers:    []string{"orion"},
-		TokenFile:       "/etc/orion/agent.token",
-		Services:        []string{"nginx", "mysql", "ssh", "ufw", "docker", "orion-api", "orion-web"},
-		ServicePatterns: []string{`^php[0-9]\.[0-9]-fpm$`, `^pm2-[a-z0-9_-]{1,32}$`, `^orion-app-[a-z0-9-]{1,64}$`},
-		DiskPath:        "/",
-		AllowReboot:     true,
+		Listen:           "unix:///run/orion/agent.sock",
+		SocketGroup:      "orion",
+		AllowedUsers:     []string{"orion"},
+		TokenFile:        "/etc/orion/agent.token",
+		Services:         []string{"nginx", "mysql", "ssh", "ufw", "docker", "orion-api", "orion-web"},
+		CriticalServices: []string{"ssh", "nginx", "mysql", "orion-api", "orion-web"},
+		ServicePatterns:  []string{`^php[0-9]\.[0-9]-fpm$`, `^pm2-[a-z0-9_-]{1,32}$`, `^orion-app-[a-z0-9-]{1,64}$`},
+		DiskPath:         "/",
+		AllowReboot:      true,
 
 		SiteRoots:         []string{"/var/www"},
 		SiteUser:          "www-data",
@@ -83,13 +93,15 @@ func Default() Config {
 		TrashDir:          "/var/backups/orion/deleted",
 		DNSResolvers:      []string{"1.1.1.1:53", "8.8.8.8:53"},
 
-		UploadDir:      "/var/lib/orion/uploads",
-		RuntimesDir:    "/opt/orion/runtimes",
-		AppEnvDir:      "/etc/orion/apps",
-		SystemdUnitDir: "/etc/systemd/system",
-		PHPDir:         "/etc/php",
-		PHPRunDir:      "/run/php",
-		NodeDistURL:    "https://nodejs.org/dist",
+		UploadDir:               "/var/lib/orion/uploads",
+		RuntimesDir:             "/opt/orion/runtimes",
+		AppEnvDir:               "/etc/orion/apps",
+		SystemdUnitDir:          "/etc/systemd/system",
+		PHPDir:                  "/etc/php",
+		PHPRunDir:               "/run/php",
+		NodeDistURL:             "https://nodejs.org/dist",
+		MySQLProtectedDatabases: []string{"orion_panel"},
+		MySQLProtectedUsers:     []string{"orion"},
 	}
 }
 
@@ -173,6 +185,16 @@ func (c *Config) validate() error {
 		c.CompiledPatterns = append(c.CompiledPatterns, re)
 	}
 	return nil
+}
+
+// ServiceCritical, servisin durdurulması engellenen kritik bir servis olup olmadığını döndürür.
+func (c *Config) ServiceCritical(name string) bool {
+	for _, s := range c.CriticalServices {
+		if s == name {
+			return true
+		}
+	}
+	return false
 }
 
 // ServiceAllowed, servis adının allowlist'te olup olmadığını döndürür.

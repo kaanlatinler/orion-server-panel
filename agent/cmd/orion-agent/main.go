@@ -23,6 +23,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == hosting.HelperArg {
 		os.Exit(hosting.RunHelper(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == hosting.FSHelperArg {
+		os.Exit(hosting.RunFSHelper(os.Args[2:]))
+	}
 	cfgPath := flag.String("config", "/etc/orion/agent.json", "yapılandırma dosyası")
 	showVersion := flag.Bool("version", false, "sürümü yazdır")
 	flag.Parse()
@@ -57,9 +60,13 @@ func run(cfgPath string, log *slog.Logger) error {
 	deps := &ops.Deps{Config: &cfg, Sampler: sampler}
 	ops.RegisterSystem(reg, deps)
 	ops.RegisterServices(reg, deps)
+	ops.RegisterServiceControl(reg, deps)
 	hm := hosting.NewManager(&cfg)
 	ops.RegisterHosting(reg, hm)
 	ops.RegisterWebsites(reg, hm)
+	ops.RegisterFiles(reg, hm)
+	ops.RegisterDatabases(reg, hm)
+	ops.RegisterLogs(reg, hm)
 
 	srv, err := server.New(&cfg, reg, log)
 	if err != nil {

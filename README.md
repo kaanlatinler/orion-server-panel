@@ -18,7 +18,7 @@ Mimari ve güvenlik modeli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 | 1 | Mimari, veritabanı şeması, kimlik doğrulama, Server Agent, dashboard | ✅ Tamamlandı |
 | 2 | Domain, subdomain, Nginx, SSL | ✅ Tamamlandı |
 | 3 | Static / PHP / Node.js / Python / Git yayınlama | ✅ Tamamlandı |
-| 4 | Dosya, veritabanı, servis ve log yöneticileri | ⏳ |
+| 4 | Dosya, veritabanı, servis ve log yöneticileri | ✅ Tamamlandı |
 | 5 | Yedekleme, geri yükleme, güvenlik testleri | ⏳ |
 | 6 | `install.sh`, `update.sh`, production sertleştirme | ⏳ |
 
@@ -28,7 +28,7 @@ Mimari ve güvenlik modeli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **Kritik işlemlerde yeniden doğrulama**: Sunucuyu yeniden başlatma ve IP listesi değişikliği son 5 dakikada parola ister.
 - **Dashboard**: Agent'tan gerçek sunucu verisi (IP, hostname, OS, kernel, CPU, RAM, disk, uptime, saat), SSE ile ~2 sn'de bir canlı CPU/RAM/disk/ağ, son 30 dk grafik, veritabanından özet sayılar, hızlı işlemler.
 - **Sunucu**: Çekirdek bazında CPU, disk bölümleri, disk G/Ç, çalışan süreçler.
-- **Servisler**: nginx, mysql, php-fpm, ssh, ufw, docker vb. systemd durumu (salt okunur; yönetim Faz 4).
+- **Servisler**: nginx, mysql, php-fpm, ssh, ufw, docker vb. systemd durumu (yönetim Faz 4'te eklendi).
 - **Loglar**: Panel işlem kayıtları (audit log), filtreleme ve sayfalama.
 - **Ayarlar**: Parola değiştirme, aktif oturumlar, IP erişim listesi (kendini kilitleme korumalı), panel varsayılanları.
 - Henüz hazır olmayan modüller sahte veri göstermez; hangi fazda geleceğini belirten bir ekran gösterir.
@@ -118,6 +118,19 @@ sudo systemctl restart orion-agent orion-api orion-web
 ```
 
 Agent yapılandırmasındaki yeni alanların (`uploadDir`, `runtimesDir`, `appEnvDir`, …) varsayılanları vardır; `deploy/agent.json.example` örnektir. Büyük ZIP yüklemeleri için panelin Nginx yapılandırmasında `client_max_body_size 1100m;` olmalıdır (`deploy/nginx/orion-panel.conf`). Faz 2'de oluşturulan siteler ilk değişiklikte site kullanıcısına taşınır.
+
+## Faz 4'te çalışanlar
+
+- **Dosya Yöneticisi** (`/files`): listeleme, klasör/dosya oluşturma, kod düzenleyici (2 MB'a kadar), yeniden adlandırma, silme, yükleme (ZIP'i otomatik açma seçeneğiyle), indirme (klasörler ZIP olarak), ZIP oluşturma/açma, izin ve sahip görüntüleme. Tüm işlemler site kullanıcısıyla ve site köküne hapsedilmiş olarak yapılır; `logs/` ve site kökü salt okunurdur.
+- **Veritabanları** (`/databases`): MySQL veritabanı ve kullanıcı oluşturma/silme, tam veya salt okunur yetki verme/geri alma, parola değiştirme, boyut ve tablo sayısı, `.sql` içe aktarma ve dışa aktarma. Panel yalnızca kendi oluşturduğu veya "Panele bağla" ile sahiplendiği veritabanlarını değiştirir; sistem veritabanları ve `root` korunur.
+- **Servisler** (`/services`): başlat, durdur, yeniden başlat, yeniden yükle ve servis günlüğü. `ssh`, `nginx`, `mysql`, `orion-api`, `orion-web` panelden durdurulamaz (yalnızca yeniden başlatılabilir). Nginx, SSH ve PHP-FPM yeniden başlatılmadan önce yapılandırması test edilir. Durdurma işlemi parola doğrulaması ister.
+- **Loglar** (`/logs`): site başına Nginx erişim/hata logu, PHP hata logu, uygulama günlüğü (journal), servis günlükleri ve işlem kayıtları (audit). Canlı takip, arama, seviye filtresi ve tarih aralığı. Yalnızca panelin yönettiği sitelerin sabit log dosyaları ve izin verilen servisler okunabilir.
+
+### Mevcut bir kurulumu Faz 4'e güncelleme
+
+Faz 3 güncelleme adımlarının aynısı (yeni migration yok). Veritabanı yönetimi için agent'ın MySQL'e root olarak bağlanabilmesi gerekir: Ubuntu'da `root@localhost` varsayılan olarak `auth_socket` kullandığından ek ayar gerekmez. Root parolalıysa, içinde `[client]` `user=root` `password=...` olan 0600 bir dosya oluşturup agent yapılandırmasında `"mysqlDefaultsFile": "/etc/orion/mysql-root.cnf"` olarak verin. Panelin kendi veritabanı (`orion_panel`) ve kullanıcısı (`orion`) varsayılan olarak korunur; farklı adlar kullandıysanız `mysqlProtectedDatabases` / `mysqlProtectedUsers` alanlarını güncelleyin.
+
+İleride phpMyAdmin veya Adminer eklenmek istenirse, ayrı bir PHP-FPM havuzu ve yalnızca panel alan adından erişilen bir Nginx konumu olarak kurulup panelin oturumuyla korunacak şekilde tasarlandı (Faz 6 sonrası).
 
 ## Production kurulumu
 

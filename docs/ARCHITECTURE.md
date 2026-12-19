@@ -81,6 +81,12 @@ Orion, tek bir VDS üzerinde çalışan, tek yöneticili bir sunucu ve hosting k
 - **Arka plan işleri**: Dağıtım ve Node.js kurulumu agent içinde iş olarak çalışır (`job.status` ile ofsetli günlük okuma, `job.cancel`). API her 1,5 sn'de devam eden dağıtımları sorgular ve günlüğü veritabanına ekler.
 - **Git token'ı**: `GIT_CONFIG_*` ortam değişkenleriyle `http.extraHeader` olarak verilir; komut satırına, depo adresine ve `.git/config`'e yazılmaz.
 
+### 2.6 Yönetim araçları (Faz 4)
+- **Dosya yöneticisi**: Agent her istek için `orion-agent __orion_fs <kök>` yardımcısını site kullanıcısıyla başlatır; istek stdin'den JSON olarak gelir. Yardımcı Go 1.24 `os.OpenRoot` ile site köküne hapsedilir: `..`, mutlak yol ve kök dışına çıkan sembolik bağlantılar çekirdek düzeyinde reddedilir. Yazmalar geçici dosya + `renameat2` ile atomiktir. İndirme, agent'ın açtığı ve API kullanıcısına ait geçici dosyaya fd 3 üzerinden yazılır; API dosyayı akıtıp siler.
+- **MySQL**: Agent `mysql` istemcisini root olarak (auth_socket veya `mysqlDefaultsFile`) çalıştırır; SQL stdin'den verilir, shell yoktur. Tanımlayıcılar regex ile doğrulanır, parolalar `NO_BACKSLASH_ESCAPES` altında tırnaklanır. Sistem veritabanları/kullanıcıları ve yapılandırmadaki korumalı adlar değiştirilemez. İçe aktarma, yalnızca hedef veritabanında yetkili geçici bir `orion_tmp_*` kullanıcısıyla yapılır ve sonra silinir; böylece SQL dosyası kullanıcı oluşturamaz veya başka veritabanına yazamaz. API yalnızca kendi kayıtlarındaki (ManagedDatabase / DatabaseUser) veritabanlarını yönetir.
+- **Servisler**: `service.action` yalnızca allowlist'teki servislerde `start|stop|restart|reload` kabul eder. `criticalServices` durdurulamaz. Nginx (`nginx -t`), SSH (`sshd -t`) ve PHP-FPM (`php-fpmX.Y -t`) yeniden başlatılmadan önce test edilir; başarısızsa işlem yapılmaz. Panelin kendi servisleri `--no-block` ile yeniden başlatılır.
+- **Loglar**: Site logları agent tarafından sabit bir yoldan (`<kök>/logs/{access,error,php-error}.log`) `O_NOFOLLOW` ile okunur; istemci dosya yolu gönderemez, yalnızca anahtar seçer. Geçmiş okumada en fazla son 16 MB taranır; canlı takip `offset` + `inode` ile yalnızca yeni baytları alır, dosya döndürülürse baştan okur. systemd günlükleri `journalctl -o json` ile okunur; arama ve seviye filtresi agent içinde düz metin olarak uygulanır (kullanıcı girdisi desen olarak verilmez), canlı takip journal cursor'u ile yapılır.
+
 ## 3. API standartları
 - Önek: `/api/v1`.
 - Hata formatı:
@@ -112,6 +118,6 @@ Ayrıntı: `apps/api/prisma/schema.prisma`.
 1. **Altyapı** — mimari, şema, kimlik doğrulama, Agent, dashboard. ✅
 2. **Domain / subdomain / Nginx / SSL** ✅
 3. **Website yayınlama** (static, PHP, Node.js, Python, Git) ✅
-4. File / Database / Service / Log yöneticileri.
+4. **File / Database / Service / Log yöneticileri** ✅
 5. Yedekleme, geri yükleme, audit, güvenlik testleri.
 6. Kurulum / güncelleme scriptleri, production sertleştirme.

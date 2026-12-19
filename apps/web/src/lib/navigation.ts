@@ -47,8 +47,8 @@ export const NAVIGATION: NavGroup[] = [
   {
     label: 'Araçlar',
     items: [
-      { href: '/files', label: 'Dosya Yöneticisi', icon: FolderOpen, phase: 4, description: 'Site dosyalarını tarayıcıdan yönetin.' },
-      { href: '/databases', label: 'Veritabanları', icon: Database, phase: 4, description: 'MySQL veritabanı ve kullanıcılarını yönetin.' },
+      { href: '/files', label: 'Dosya Yöneticisi', icon: FolderOpen, description: 'Site dosyalarını tarayıcıdan yönetin.' },
+      { href: '/databases', label: 'Veritabanları', icon: Database, description: 'MySQL veritabanı ve kullanıcılarını yönetin.' },
       { href: '/backups', label: 'Yedekler', icon: ArchiveRestore, phase: 5, description: 'Site ve veritabanı yedekleri oluşturun, geri yükleyin.' },
     ],
   },

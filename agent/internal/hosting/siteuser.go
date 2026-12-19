@@ -205,4 +205,3 @@ func mkdirAllAs(base, dir string, id SiteIdentity) error {
 	}
 	return nil
 }
-

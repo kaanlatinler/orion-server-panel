@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	maxBodyBytes = 1 << 20
-	callTimeout  = 10 * time.Minute
+	maxBodyBytes = 6 << 20
+	callTimeout  = 2 * time.Hour
 )
 
 type ctxKey int

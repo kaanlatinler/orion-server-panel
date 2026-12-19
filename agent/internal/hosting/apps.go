@@ -231,8 +231,10 @@ LimitNOFILE=65535
 WantedBy=multi-user.target
 `))
 
-func (m *Manager) unitPath(unit string) string { return filepath.Join(m.Cfg.SystemdUnitDir, unit+".service") }
-func (m *Manager) envPath(unit string) string  { return filepath.Join(m.Cfg.AppEnvDir, unit+".env") }
+func (m *Manager) unitPath(unit string) string {
+	return filepath.Join(m.Cfg.SystemdUnitDir, unit+".service")
+}
+func (m *Manager) envPath(unit string) string { return filepath.Join(m.Cfg.AppEnvDir, unit+".env") }
 
 func requireSystemd() error {
 	if !systemdAvailable() {
@@ -508,4 +510,3 @@ func (m *Manager) RemoveApp(ctx context.Context, name string) error {
 	}
 	return nil
 }
-
