@@ -39,9 +39,16 @@ export class AuditService {
     }
   }
 
-  async list(params: { cursor?: bigint; limit: number; action?: string }) {
+  async list(params: { cursor?: bigint; limit: number; action?: string; status?: AuditStatus; since?: Date; until?: Date; q?: string }) {
+    const where: Prisma.AuditLogWhereInput = {};
+    if (params.action) where.action = { startsWith: params.action };
+    if (params.status) where.status = params.status;
+    if (params.since || params.until) where.createdAt = { gte: params.since, lte: params.until };
+    if (params.q) {
+      where.OR = [{ target: { contains: params.q } }, { username: { contains: params.q } }, { ip: { contains: params.q } }, { message: { contains: params.q } }];
+    }
     const rows = await this.prisma.auditLog.findMany({
-      where: params.action ? { action: { startsWith: params.action } } : undefined,
+      where,
       orderBy: { id: 'desc' },
       take: params.limit + 1,
       ...(params.cursor ? { cursor: { id: params.cursor }, skip: 1 } : {}),

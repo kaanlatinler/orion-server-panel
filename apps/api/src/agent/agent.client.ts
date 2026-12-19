@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { request, RequestOptions } from 'node:http';
+import { IncomingMessage, request, RequestOptions } from 'node:http';
 import { AppError } from '../common/app-error';
 import { APP_CONFIG, AppConfig } from '../config/config';
 import type { AgentOps } from './agent.types';
@@ -97,5 +97,28 @@ export class AgentClient {
       throw new AppError('AGENT_ERROR', message, { agentCode: code });
     }
     return parsed.data as AgentOps[K]['result'];
+  }
+
+  /**
+   * Yedek dosyasını agent'tan akış olarak açar. Yol yalnızca tür ve kimlikten oluşur;
+   * agent tarafında da aynı doğrulama yapılır.
+   */
+  openBackup(kind: 'files' | 'database', id: string): Promise<IncomingMessage> {
+    if (!/^c[a-z0-9]{20,32}$/.test(id)) return Promise.reject(new AppError('VALIDATION_ERROR', 'Geçersiz yedek kimliği.'));
+    return new Promise<IncomingMessage>((resolve, reject) => {
+      const req = request(
+        { ...this.target, method: 'GET', path: `/v1/backups/${kind}/${id}`, headers: { authorization: `Bearer ${this.config.agent.token}` } },
+        (res) => {
+          if (res.statusCode !== 200) {
+            res.resume();
+            reject(new AppError('NOT_FOUND', 'Yedek dosyası sunucuda bulunamadı.'));
+            return;
+          }
+          resolve(res);
+        },
+      );
+      req.on('error', () => reject(new AppError('AGENT_UNAVAILABLE', 'Sunucu ajanına (Orion Agent) ulaşılamıyor.')));
+      req.end();
+    });
   }
 }

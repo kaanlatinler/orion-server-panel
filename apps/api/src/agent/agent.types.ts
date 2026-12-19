@@ -281,6 +281,11 @@ export interface AgentOps {
   };
   'system.reboot': { params: { delaySeconds: number }; result: { scheduledAt: string } };
   'service.list': { params: Record<string, never>; result: ServiceStatus[] };
+  'backup.files.create': { params: { id: string; name: string; rootPath: string }; result: BackupInfo };
+  'backup.database.create': { params: { id: string; database: string }; result: BackupInfo };
+  'backup.files.restore': { params: { id: string; name: string; rootPath: string; sha256: string }; result: { ok: boolean } };
+  'backup.database.restore': { params: { id: string; database: string; sha256: string }; result: { ok: boolean } };
+  'backup.delete': { params: { id: string; kind: 'files' | 'database' }; result: { ok: boolean } };
   'service.action': { params: { name: string; action: ServiceAction }; result: { service: ServiceStatus; message?: string } };
   'service.logs': { params: JournalQuery & { name: string }; result: JournalResult };
   'app.journal': { params: JournalQuery & { host: string }; result: JournalResult };
@@ -371,4 +376,10 @@ export interface SiteLogResult {
   exists: boolean;
   truncated: boolean;
   rotated: boolean;
+}
+
+export interface BackupInfo {
+  file: string;
+  size: number;
+  sha256: string;
 }

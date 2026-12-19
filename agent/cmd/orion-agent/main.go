@@ -67,11 +67,13 @@ func run(cfgPath string, log *slog.Logger) error {
 	ops.RegisterFiles(reg, hm)
 	ops.RegisterDatabases(reg, hm)
 	ops.RegisterLogs(reg, hm)
+	ops.RegisterBackups(reg, hm)
 
 	srv, err := server.New(&cfg, reg, log)
 	if err != nil {
 		return err
 	}
+	srv.HandleBackupDownload(hm.OpenBackup)
 	ln, err := srv.Listen()
 	if err != nil {
 		return err

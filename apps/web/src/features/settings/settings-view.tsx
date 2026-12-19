@@ -5,9 +5,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AccountSettings } from './account-settings';
 import { GeneralSettings } from './general-settings';
 import { SecuritySettings } from './security-settings';
+import { BackupSettings } from './backup-settings';
 import { SslSettings } from './ssl-settings';
 
-const TABS = ['account', 'security', 'general', 'ssl'] as const;
+const TABS = ['account', 'security', 'general', 'ssl', 'backup'] as const;
 
 export function SettingsView() {
   const params = useSearchParams();
@@ -23,6 +24,7 @@ export function SettingsView() {
           <TabsTrigger value="security">Güvenlik</TabsTrigger>
           <TabsTrigger value="general">Genel</TabsTrigger>
           <TabsTrigger value="ssl">SSL</TabsTrigger>
+          <TabsTrigger value="backup">Yedekleme</TabsTrigger>
         </TabsList>
         <TabsContent value="account">
           <AccountSettings />
@@ -35,6 +37,9 @@ export function SettingsView() {
         </TabsContent>
         <TabsContent value="ssl">
           <SslSettings />
+        </TabsContent>
+        <TabsContent value="backup">
+          <BackupSettings />
         </TabsContent>
       </Tabs>
     </PageContainer>

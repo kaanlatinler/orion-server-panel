@@ -351,18 +351,32 @@ enum BackupKind {
   FULL
 }
 
+enum BackupTrigger {
+  MANUAL
+  SCHEDULED
+  PRE_RESTORE
+}
+
 model Backup {
-  id         String     @id @default(cuid())
+  id         String        @id @default(cuid())
   kind       BackupKind
-  target     String     @db.VarChar(255)
-  path       String?    @db.VarChar(512)
+  /// Site yedeğinde adres (hostname), veritabanı yedeğinde veritabanı adı
+  target     String        @db.VarChar(255)
+  trigger    BackupTrigger @default(MANUAL)
+  /// Site yedeklerinde kaynak site ("domain" | "subdomain") ve kimliği
+  siteKind   String?       @db.VarChar(16)
+  siteId     String?       @db.VarChar(32)
+  note       String?       @db.VarChar(255)
+  restoredAt DateTime?
+  path       String?       @db.VarChar(512)
   sizeBytes  BigInt?
-  sha256     String?    @db.Char(64)
-  status     JobStatus  @default(QUEUED)
-  error      String?    @db.VarChar(2048)
-  createdAt  DateTime   @default(now())
+  sha256     String?       @db.Char(64)
+  status     JobStatus     @default(QUEUED)
+  error      String?       @db.VarChar(2048)
+  createdAt  DateTime      @default(now())
   finishedAt DateTime?
 
   @@index([createdAt])
+  @@index([kind, target])
   @@map("backups")
 }

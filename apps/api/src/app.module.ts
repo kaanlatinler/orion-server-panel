@@ -15,6 +15,7 @@ import { WebsitesModule } from './websites/websites.module';
 import { FilesModule } from './files/files.module';
 import { DatabasesModule } from './databases/databases.module';
 import { LogsModule } from './logs/logs.module';
+import { BackupsModule } from './backups/backups.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SettingsModule } from './settings/settings.module';
 import { SystemModule } from './system/system.module';
@@ -36,6 +37,7 @@ import { SystemModule } from './system/system.module';
     FilesModule,
     DatabasesModule,
     LogsModule,
+    BackupsModule,
   ],
   controllers: [HealthController],
   providers: [

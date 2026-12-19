@@ -87,6 +87,14 @@ Orion, tek bir VDS üzerinde çalışan, tek yöneticili bir sunucu ve hosting k
 - **Servisler**: `service.action` yalnızca allowlist'teki servislerde `start|stop|restart|reload` kabul eder. `criticalServices` durdurulamaz. Nginx (`nginx -t`), SSH (`sshd -t`) ve PHP-FPM (`php-fpmX.Y -t`) yeniden başlatılmadan önce test edilir; başarısızsa işlem yapılmaz. Panelin kendi servisleri `--no-block` ile yeniden başlatılır.
 - **Loglar**: Site logları agent tarafından sabit bir yoldan (`<kök>/logs/{access,error,php-error}.log`) `O_NOFOLLOW` ile okunur; istemci dosya yolu gönderemez, yalnızca anahtar seçer. Geçmiş okumada en fazla son 16 MB taranır; canlı takip `offset` + `inode` ile yalnızca yeni baytları alır, dosya döndürülürse baştan okur. systemd günlükleri `journalctl -o json` ile okunur; arama ve seviye filtresi agent içinde düz metin olarak uygulanır (kullanıcı girdisi desen olarak verilmez), canlı takip journal cursor'u ile yapılır.
 
+### 2.7 Yedekleme (Faz 5)
+- Yedek dosyası adı yalnızca yedek kimliğinden türetilir (`<BackupDir>/<cuid>.tar.gz|.sql.gz`); API ve agent kimliği regex ile doğrular, istemci yol gönderemez. Dizin root'a ait ve 0700, dosyalar 0600.
+- Yedek önce `.part` olarak yazılır, SHA-256 hesaplanıp kalıcı ada taşınır. Disk alanı yetersizse yedek başlamaz.
+- Geri yüklemede SHA-256 panel veritabanındaki değerle karşılaştırılır. Site arşivi aynı dosya sistemindeki root'a özel `.orion-restore-<id>` dizinine `--no-same-owner` ile açılır, sahiplik site kullanıcısına verilir, mevcut `logs` taşınır ve `rename` ile yer değiştirilir. Herhangi bir adım başarısız olursa mevcut site dizinine dokunulmaz.
+- Veritabanı dökümü panelin kendi ürettiği ve doğrulanmış dosya olduğu için DEFINER'ları korumak amacıyla root ile yalnızca hedef veritabanı seçili olarak içe aktarılır. Kullanıcı yüklediği `.sql` dosyaları (Faz 4) ise geçici, kısıtlı kullanıcıyla çalışır.
+- İndirme: agent `GET /v1/backups/{kind}/{id}` uç noktasından aynı peer + token doğrulamasıyla akış olarak sunar; API dosyayı diske kopyalamadan tarayıcıya aktarır.
+- API işleri tek kuyrukta sırayla çalıştırır; panel yeniden başlarsa yarıda kalan işler "başarısız" olarak işaretlenir.
+
 ## 3. API standartları
 - Önek: `/api/v1`.
 - Hata formatı:
@@ -119,5 +127,5 @@ Ayrıntı: `apps/api/prisma/schema.prisma`.
 2. **Domain / subdomain / Nginx / SSL** ✅
 3. **Website yayınlama** (static, PHP, Node.js, Python, Git) ✅
 4. **File / Database / Service / Log yöneticileri** ✅
-5. Yedekleme, geri yükleme, audit, güvenlik testleri.
+5. **Yedekleme, geri yükleme, audit, güvenlik testleri** ✅
 6. Kurulum / güncelleme scriptleri, production sertleştirme.

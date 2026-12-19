@@ -19,6 +19,7 @@ export class SettingsController {
     return {
       general: await this.settings.get('panel.general'),
       ssl: await this.settings.get('ssl.general'),
+      backup: await this.settings.get('backup.general'),
       security: { ipAllowlist: await this.settings.get('security.ipAllowlist'), currentIp: ip },
     };
   }
@@ -34,6 +35,13 @@ export class SettingsController {
   async updateSsl(@CurrentAuth() auth: AuthContext, @ClientIp() ip: string, @Body() body: unknown) {
     const value = await this.settings.set('ssl.general', body);
     await this.audit.record({ action: 'settings.ssl.update', status: AuditStatus.SUCCESS, userId: auth.userId, username: auth.username, ip });
+    return value;
+  }
+
+  @Put('backup')
+  async updateBackup(@CurrentAuth() auth: AuthContext, @ClientIp() ip: string, @Body() body: unknown) {
+    const value = await this.settings.set('backup.general', body);
+    await this.audit.record({ action: 'settings.backup.update', status: AuditStatus.SUCCESS, userId: auth.userId, username: auth.username, ip, metadata: value });
     return value;
   }
 

@@ -43,7 +43,9 @@ type Config struct {
 	AcmeRoot          string   `json:"acmeRoot"`
 	LetsEncryptDir    string   `json:"letsEncryptDir"`
 	TrashDir          string   `json:"trashDir"`
-	DNSResolvers      []string `json:"dnsResolvers"`
+	// BackupDir: yedeklerin tutulduğu, yalnızca root'un erişebildiği dizin.
+	BackupDir    string   `json:"backupDir"`
+	DNSResolvers []string `json:"dnsResolvers"`
 
 	// Web sitesi yayınlama (Faz 3).
 	// UploadDir: API'nin yüklenen dosyaları geçici olarak bıraktığı dizin (agent yalnızca buradan okur).
@@ -91,6 +93,7 @@ func Default() Config {
 		AcmeRoot:          "/var/www/letsencrypt",
 		LetsEncryptDir:    "/etc/letsencrypt",
 		TrashDir:          "/var/backups/orion/deleted",
+		BackupDir:         "/var/backups/orion/backups",
 		DNSResolvers:      []string{"1.1.1.1:53", "8.8.8.8:53"},
 
 		UploadDir:               "/var/lib/orion/uploads",
@@ -162,7 +165,7 @@ func (c *Config) validate() error {
 			return fmt.Errorf("geçersiz servis adı: %q", s)
 		}
 	}
-	for _, p := range append([]string{c.NginxAvailableDir, c.NginxEnabledDir, c.AcmeRoot, c.LetsEncryptDir, c.TrashDir, c.UploadDir, c.RuntimesDir, c.AppEnvDir, c.SystemdUnitDir, c.PHPDir, c.PHPRunDir}, c.SiteRoots...) {
+	for _, p := range append([]string{c.NginxAvailableDir, c.NginxEnabledDir, c.AcmeRoot, c.LetsEncryptDir, c.TrashDir, c.BackupDir, c.UploadDir, c.RuntimesDir, c.AppEnvDir, c.SystemdUnitDir, c.PHPDir, c.PHPRunDir}, c.SiteRoots...) {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p || p == "/" {
 			return fmt.Errorf("geçersiz yol (mutlak, temiz ve kök dışı olmalı): %q", p)
 		}

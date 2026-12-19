@@ -37,6 +37,7 @@
   "acmeRoot": "/var/www/letsencrypt",
   "letsEncryptDir": "/etc/letsencrypt",
   "trashDir": "/var/backups/orion/deleted",
+  "backupDir": "/var/backups/orion/backups",
   "dnsResolvers": [
     "1.1.1.1:53",
     "8.8.8.8:53"

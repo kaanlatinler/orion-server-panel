@@ -428,6 +428,14 @@ func (m *Manager) DBImport(ctx context.Context, name, source string) (map[string
 	}
 	defer src.Close()
 
+	if err := m.importReader(ctx, name, src); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "bytes": st.Size()}, nil
+}
+
+// importReader, SQL akışını yalnızca hedef veritabanında yetkili geçici bir kullanıcıyla çalıştırır.
+func (m *Manager) importReader(ctx context.Context, name string, r io.Reader) error {
 	rb := make([]byte, 9)
 	_, _ = rand.Read(rb)
 	tmpUser := "orion_tmp_" + hex.EncodeToString(rb)[:12]
@@ -436,24 +444,23 @@ func (m *Manager) DBImport(ctx context.Context, name, source string) (map[string
 	tmpPass := hex.EncodeToString(pb)
 	acc := account(tmpUser, "localhost")
 	if _, err := m.sql(ctx, fmt.Sprintf("CREATE USER %s IDENTIFIED BY %s;\nGRANT ALL PRIVILEGES ON %s.* TO %s;", acc, sqlString(tmpPass), ident(name), acc)); err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _, _ = m.sql(context.Background(), fmt.Sprintf("DROP USER IF EXISTS %s;", acc)) }()
 
 	cnf, err := os.CreateTemp("", "orion-mysql-*.cnf")
 	if err != nil {
-		return nil, opErr("geçici yapılandırma oluşturulamadı: %v", err)
+		return opErr("geçici yapılandırma oluşturulamadı: %v", err)
 	}
 	defer os.Remove(cnf.Name())
 	_ = cnf.Chmod(0o600)
 	fmt.Fprintf(cnf, "[client]\nuser=%s\npassword=%s\nhost=localhost\n", tmpUser, tmpPass)
 	cnf.Close()
 
-	var r io.Reader = src
 	res, err := execx.RunIO(ctx, 2*time.Hour, r, io.Discard, "mysql",
 		"--defaults-file="+cnf.Name(), "--default-character-set=utf8mb4", "--binary-mode", "--", name)
 	if err != nil {
-		return nil, opErr("içe aktarma çalıştırılamadı: %v", err)
+		return opErr("içe aktarma çalıştırılamadı: %v", err)
 	}
 	if res.ExitCode != 0 {
 		msg := mysqlError(res.Stderr)
@@ -463,7 +470,7 @@ func (m *Manager) DBImport(ctx context.Context, name, source string) (map[string
 		if strings.Contains(msg, "Access denied") {
 			msg += " (İçe aktarılan dosya yalnızca seçilen veritabanını değiştirebilir; USE veya CREATE DATABASE satırlarını kaldırın.)"
 		}
-		return nil, opErr("içe aktarma başarısız: %s", msg)
+		return opErr("içe aktarma başarısız: %s", msg)
 	}
-	return map[string]any{"ok": true, "bytes": st.Size()}, nil
+	return nil
 }

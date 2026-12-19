@@ -36,6 +36,7 @@ type Server struct {
 	log         *slog.Logger
 	allowedUIDs map[uint32]bool
 	http        *http.Server
+	mux         *http.ServeMux
 }
 
 func New(cfg *config.Config, reg *ops.Registry, log *slog.Logger) (*Server, error) {
@@ -52,6 +53,7 @@ func New(cfg *config.Config, reg *ops.Registry, log *slog.Logger) (*Server, erro
 		s.allowedUIDs[uint32(uid)] = true
 	}
 	mux := http.NewServeMux()
+	s.mux = mux
 	mux.HandleFunc("POST /v1/call", s.handleCall)
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -109,17 +111,47 @@ type callRequest struct {
 	Params json.RawMessage `json:"params"`
 }
 
-func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
-	start := time.Now()
+// guard, bağlanan süreci (SO_PEERCRED) ve token'ı doğrular.
+func (s *Server) guard(w http.ResponseWriter, r *http.Request) bool {
 	if c, ok := r.Context().Value(connKey).(net.Conn); ok {
 		if err := s.checkPeer(c); err != nil {
 			s.log.Warn("yetkisiz bağlantı reddedildi", "err", err)
 			writeErr(w, http.StatusForbidden, &ops.Error{Code: "FORBIDDEN", Message: "bağlantıya izin verilmedi"})
-			return
+			return false
 		}
 	}
 	if !s.authorized(r.Header.Get("Authorization")) {
 		writeErr(w, http.StatusUnauthorized, &ops.Error{Code: "UNAUTHORIZED", Message: "geçersiz token"})
+		return false
+	}
+	return true
+}
+
+// BackupOpener, indirilecek yedeği açar.
+type BackupOpener func(kind, id string) (*os.File, os.FileInfo, error)
+
+// HandleBackupDownload, yedek dosyalarını akış olarak sunan uç noktayı ekler. Yol yalnızca
+// tür ve kimlikten türetilir; istemci dosya yolu gönderemez.
+func (s *Server) HandleBackupDownload(open BackupOpener) {
+	s.mux.HandleFunc("GET /v1/backups/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !s.guard(w, r) {
+			return
+		}
+		f, st, err := open(r.PathValue("kind"), r.PathValue("id"))
+		if err != nil {
+			writeErr(w, http.StatusNotFound, ops.NotFound("%v", err))
+			return
+		}
+		defer f.Close()
+		s.log.Info("yedek indiriliyor", "kind", r.PathValue("kind"), "id", r.PathValue("id"), "size", st.Size())
+		w.Header().Set("Content-Type", "application/octet-stream")
+		http.ServeContent(w, r, "", st.ModTime(), f)
+	})
+}
+
+func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	if !s.guard(w, r) {
 		return
 	}
 

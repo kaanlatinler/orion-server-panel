@@ -19,7 +19,7 @@ Mimari ve güvenlik modeli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 | 2 | Domain, subdomain, Nginx, SSL | ✅ Tamamlandı |
 | 3 | Static / PHP / Node.js / Python / Git yayınlama | ✅ Tamamlandı |
 | 4 | Dosya, veritabanı, servis ve log yöneticileri | ✅ Tamamlandı |
-| 5 | Yedekleme, geri yükleme, güvenlik testleri | ⏳ |
+| 5 | Yedekleme, geri yükleme, güvenlik testleri | ✅ Tamamlandı |
 | 6 | `install.sh`, `update.sh`, production sertleştirme | ⏳ |
 
 ## Faz 1'de çalışanlar
@@ -131,6 +131,20 @@ Agent yapılandırmasındaki yeni alanların (`uploadDir`, `runtimesDir`, `appEn
 Faz 3 güncelleme adımlarının aynısı (yeni migration yok). Veritabanı yönetimi için agent'ın MySQL'e root olarak bağlanabilmesi gerekir: Ubuntu'da `root@localhost` varsayılan olarak `auth_socket` kullandığından ek ayar gerekmez. Root parolalıysa, içinde `[client]` `user=root` `password=...` olan 0600 bir dosya oluşturup agent yapılandırmasında `"mysqlDefaultsFile": "/etc/orion/mysql-root.cnf"` olarak verin. Panelin kendi veritabanı (`orion_panel`) ve kullanıcısı (`orion`) varsayılan olarak korunur; farklı adlar kullandıysanız `mysqlProtectedDatabases` / `mysqlProtectedUsers` alanlarını güncelleyin.
 
 İleride phpMyAdmin veya Adminer eklenmek istenirse, ayrı bir PHP-FPM havuzu ve yalnızca panel alan adından erişilen bir Nginx konumu olarak kurulup panelin oturumuyla korunacak şekilde tasarlandı (Faz 6 sonrası).
+
+## Faz 5'te çalışanlar
+
+- **Yedekler** (`/backups`): site dosyası (logs ve tmp hariç, `.tar.gz`) ve veritabanı (`mysqldump`, `.sql.gz`) yedekleri; listeleme, indirme, geri yükleme ve silme. Yedekler arka planda sırayla alınır, başarısız olanlar hata mesajıyla listelenir.
+- **Geri yükleme**: Önce hedefin mevcut hâlinin yedeği otomatik alınır; bu yedek alınamazsa geri yükleme yapılmaz. Yedeğin SHA-256 değeri doğrulanır. Site dosyaları ayrı bir dizine açılıp tek adımda yer değiştirilir (loglar korunur); veritabanı aynı karakter setiyle yeniden oluşturulur, kullanıcı yetkileri korunur. Geri yükleme ve silme parola doğrulaması ister.
+- **Saklama ve otomatik yedek** (Ayarlar > Yedekleme): her site/veritabanı için son N yedek tutulur; isteğe bağlı günlük otomatik yedek (seçilen saatte).
+- **İşlem kayıtları**: tür, sonuç, metin ve tarih aralığına göre filtreleme ve kayıt ayrıntısı.
+- **Güvenlik testleri**: `apps/api/test/security.e2e.spec.ts` ve agent Go testleri; ayrıntılar `docs/SECURITY.md`.
+
+Yedekler sunucuda `/var/backups/orion/backups` (root, 0700) altında tutulur. Bu dizin aynı diskte olduğu için disk arızasına karşı koruma sağlamaz; yedekleri düzenli olarak indirin. S3 uyumlu harici depolama için mimari hazır (agent yalnızca kimlikle dosya açar), Faz 6 sonrası eklenecek.
+
+### Mevcut bir kurulumu Faz 5'e güncelleme
+
+Faz 3 güncelleme adımları geçerlidir; bu fazda yeni bir migration (`phase5_backups`) var, `npx prisma migrate deploy` adımını atlamayın. Agent yedek dizinini ilk yedekte kendisi oluşturur.
 
 ## Production kurulumu
 

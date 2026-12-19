@@ -31,6 +31,20 @@ export const settingSchemas = {
     .array(z.string().trim().refine(isValidCidr, (v) => ({ message: `Geçersiz IP/CIDR: ${v}` })))
     .max(64, 'En fazla 64 kayıt eklenebilir.')
     .default([]),
+  'backup.general': z
+    .object({
+      /** Her site / veritabanı için saklanacak manuel + otomatik yedek sayısı. */
+      retention: z.number().int().min(1, 'En az 1.').max(100, 'En fazla 100.').default(7),
+      scheduleEnabled: z.boolean().default(false),
+      /** Sunucu saatine göre otomatik yedek saati (0-23). */
+      scheduleHour: z.number().int().min(0).max(23).default(3),
+      includeSites: z.boolean().default(true),
+      includeDatabases: z.boolean().default(true),
+    })
+    .strict()
+    .default({}),
+  /** İç durum: son otomatik yedek günü (YYYY-MM-DD). */
+  'backup.state': z.object({ lastScheduledDate: z.string().max(10).default('') }).strict().default({}),
 } as const;
 
 export type SettingKey = keyof typeof settingSchemas;

@@ -51,6 +51,7 @@ export interface AuditLogItem {
   target: string | null;
   status: 'SUCCESS' | 'FAILURE';
   message: string | null;
+  metadata?: unknown;
   createdAt: string;
 }
 
@@ -65,6 +66,7 @@ export interface PanelSettings {
     publicIpv6: string;
   };
   ssl: SslSettings;
+  backup: BackupSettings;
   security: { ipAllowlist: string[]; currentIp: string };
 }
 
@@ -300,4 +302,12 @@ export interface JobStatus {
   nextOffset: number;
   error?: string;
   result?: unknown;
+}
+
+export interface BackupSettings {
+  retention: number;
+  scheduleEnabled: boolean;
+  scheduleHour: number;
+  includeSites: boolean;
+  includeDatabases: boolean;
 }
