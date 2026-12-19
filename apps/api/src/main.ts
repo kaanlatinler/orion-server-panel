@@ -21,6 +21,16 @@ async function bootstrap(): Promise<void> {
   Logger.log(`Orion API dinleniyor: http://${config.host}:${config.port}/api/v1 (${config.env})`, 'Bootstrap');
 }
 
+// Beklenmeyen hatalar günlüğe yazılır. Yakalanmamış istisnada süreç kapanır ve systemd
+// (Restart=always) temiz bir süreçle yeniden başlatır; yarım kalmış bir durumla çalışmaya devam edilmez.
+process.on('unhandledRejection', (reason: unknown) => {
+  Logger.error(`Yakalanmamış Promise reddi: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`, 'Process');
+});
+process.on('uncaughtException', (err: Error) => {
+  Logger.error(`Yakalanmamış istisna: ${err.stack ?? err.message}`, 'Process');
+  process.exit(1);
+});
+
 bootstrap().catch((err: Error) => {
   // eslint-disable-next-line no-console
   console.error(err.message);

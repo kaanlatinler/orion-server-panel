@@ -7,7 +7,7 @@ Kişisel VDS yönetim ve hosting kontrol paneli. Tek yönetici, tek sunucu; önc
 | Arayüz | Next.js 15 (App Router), TypeScript, Tailwind CSS 4, shadcn/ui yapısı, Recharts, React Hook Form, Zod | `apps/web` |
 | API | NestJS 11, Prisma 6, MySQL 8, Zod | `apps/api` |
 | Server Agent | Go 1.24, Unix socket, gopsutil | `agent` |
-| Kurulum | systemd, Nginx şablonları | `deploy` |
+| Kurulum | `install.sh`, `update.sh`, systemd ve Nginx şablonları, `orion-doctor` | kök dizin, `deploy` |
 
 Mimari ve güvenlik modeli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
@@ -20,7 +20,7 @@ Mimari ve güvenlik modeli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 | 3 | Static / PHP / Node.js / Python / Git yayınlama | ✅ Tamamlandı |
 | 4 | Dosya, veritabanı, servis ve log yöneticileri | ✅ Tamamlandı |
 | 5 | Yedekleme, geri yükleme, güvenlik testleri | ✅ Tamamlandı |
-| 6 | `install.sh`, `update.sh`, production sertleştirme | ⏳ |
+| 6 | `install.sh`, `update.sh`, sağlık kontrolü, production testleri | ✅ Tamamlandı |
 
 ## Faz 1'de çalışanlar
 
@@ -103,21 +103,7 @@ sudo install -d -o orion -g orion -m 0700 /var/lib/orion/uploads                
 
 Node.js uygulamaları için sistemde Node.js varsa o kullanılır; farklı bir sürüm Uygulamalar sayfasından kurulabilir.
 
-### Mevcut bir kurulumu Faz 3'e güncelleme
-
-`update.sh` Faz 6'da gelecek. O zamana kadar sunucuda (kod `/opt/orion` altındaysa):
-
-```bash
-cd /opt/orion                      # yeni kodu buraya alın (git pull veya kopyalama)
-npm ci
-cd apps/api && npx prisma migrate deploy && npm run build && cd ../..
-cd apps/web && npx next build && cd ../..
-cd agent && go build -o bin/orion-agent ./cmd/orion-agent && cd ..
-sudo install -d -o orion -g orion -m 0700 /var/lib/orion/uploads
-sudo systemctl restart orion-agent orion-api orion-web
-```
-
-Agent yapılandırmasındaki yeni alanların (`uploadDir`, `runtimesDir`, `appEnvDir`, …) varsayılanları vardır; `deploy/agent.json.example` örnektir. Büyük ZIP yüklemeleri için panelin Nginx yapılandırmasında `client_max_body_size 1100m;` olmalıdır (`deploy/nginx/orion-panel.conf`). Faz 2'de oluşturulan siteler ilk değişiklikte site kullanıcısına taşınır.
+Agent yapılandırmasındaki yeni alanların (`uploadDir`, `runtimesDir`, `appEnvDir`, …) varsayılanları vardır; `deploy/agent.json.example` örnektir. Faz 2'de oluşturulan siteler ilk değişiklikte site kullanıcısına taşınır.
 
 ## Faz 4'te çalışanlar
 
@@ -126,11 +112,11 @@ Agent yapılandırmasındaki yeni alanların (`uploadDir`, `runtimesDir`, `appEn
 - **Servisler** (`/services`): başlat, durdur, yeniden başlat, yeniden yükle ve servis günlüğü. `ssh`, `nginx`, `mysql`, `orion-api`, `orion-web` panelden durdurulamaz (yalnızca yeniden başlatılabilir). Nginx, SSH ve PHP-FPM yeniden başlatılmadan önce yapılandırması test edilir. Durdurma işlemi parola doğrulaması ister.
 - **Loglar** (`/logs`): site başına Nginx erişim/hata logu, PHP hata logu, uygulama günlüğü (journal), servis günlükleri ve işlem kayıtları (audit). Canlı takip, arama, seviye filtresi ve tarih aralığı. Yalnızca panelin yönettiği sitelerin sabit log dosyaları ve izin verilen servisler okunabilir.
 
-### Mevcut bir kurulumu Faz 4'e güncelleme
+### MySQL root erişimi
 
-Faz 3 güncelleme adımlarının aynısı (yeni migration yok). Veritabanı yönetimi için agent'ın MySQL'e root olarak bağlanabilmesi gerekir: Ubuntu'da `root@localhost` varsayılan olarak `auth_socket` kullandığından ek ayar gerekmez. Root parolalıysa, içinde `[client]` `user=root` `password=...` olan 0600 bir dosya oluşturup agent yapılandırmasında `"mysqlDefaultsFile": "/etc/orion/mysql-root.cnf"` olarak verin. Panelin kendi veritabanı (`orion_panel`) ve kullanıcısı (`orion`) varsayılan olarak korunur; farklı adlar kullandıysanız `mysqlProtectedDatabases` / `mysqlProtectedUsers` alanlarını güncelleyin.
+Veritabanı yönetimi için agent'ın MySQL'e root olarak bağlanabilmesi gerekir: Ubuntu'da `root@localhost` varsayılan olarak `auth_socket` kullandığından ek ayar gerekmez. Root parolalıysa, içinde `[client]` `user=root` `password=...` olan 0600 bir dosya oluşturup agent yapılandırmasında `"mysqlDefaultsFile": "/etc/orion/mysql-root.cnf"` olarak verin. Panelin kendi veritabanı ve MySQL kullanıcısı korunur: `install.sh` bunları `DATABASE_URL`'den okuyup `mysqlProtectedDatabases` / `mysqlProtectedUsers` listelerine her çalıştırmada ekler. Root parolalıysa kurulumu `--mysql-defaults /etc/orion/mysql-root.cnf` ile çalıştırmanız yeterlidir.
 
-İleride phpMyAdmin veya Adminer eklenmek istenirse, ayrı bir PHP-FPM havuzu ve yalnızca panel alan adından erişilen bir Nginx konumu olarak kurulup panelin oturumuyla korunacak şekilde tasarlandı (Faz 6 sonrası).
+İleride phpMyAdmin veya Adminer eklenmek istenirse, ayrı bir PHP-FPM havuzu ve yalnızca panel alan adından erişilen bir Nginx konumu olarak kurulup panelin oturumuyla korunacak şekilde tasarlandı (ilk sürüm sonrası).
 
 ## Faz 5'te çalışanlar
 
@@ -140,12 +126,73 @@ Faz 3 güncelleme adımlarının aynısı (yeni migration yok). Veritabanı yön
 - **İşlem kayıtları**: tür, sonuç, metin ve tarih aralığına göre filtreleme ve kayıt ayrıntısı.
 - **Güvenlik testleri**: `apps/api/test/security.e2e.spec.ts` ve agent Go testleri; ayrıntılar `docs/SECURITY.md`.
 
-Yedekler sunucuda `/var/backups/orion/backups` (root, 0700) altında tutulur. Bu dizin aynı diskte olduğu için disk arızasına karşı koruma sağlamaz; yedekleri düzenli olarak indirin. S3 uyumlu harici depolama için mimari hazır (agent yalnızca kimlikle dosya açar), Faz 6 sonrası eklenecek.
+Yedekler sunucuda `/var/backups/orion/backups` (root, 0700) altında tutulur. Bu dizin aynı diskte olduğu için disk arızasına karşı koruma sağlamaz; yedekleri düzenli olarak indirin. S3 uyumlu harici depolama için mimari hazır (agent yalnızca kimlikle dosya açar), ilk sürüm sonrası eklenecek.
 
-### Mevcut bir kurulumu Faz 5'e güncelleme
-
-Faz 3 güncelleme adımları geçerlidir; bu fazda yeni bir migration (`phase5_backups`) var, `npx prisma migrate deploy` adımını atlamayın. Agent yedek dizinini ilk yedekte kendisi oluşturur.
 
 ## Production kurulumu
 
-Tek komutluk `install.sh` ve `update.sh` Faz 6'da hazırlanacak. `deploy/` altındaki systemd ve Nginx dosyaları bu scriptlerin şablonlarıdır.
+### Gereksinimler
+
+- Ubuntu Server 22.04 veya 24.04 (x86_64 / arm64), root yetkisi
+- En az 1 GB RAM (derleme için 2 GB önerilir), `/opt` altında 3 GB boş alan
+- İnternet erişimi (apt, npm; sistemde uygun sürüm yoksa nodejs.org ve go.dev)
+
+### Kurulum
+
+Kodu sunucuya alıp kurulum scriptini çalıştırın:
+
+```bash
+git clone <depo-adresi> ~/orion-server-panel     # veya dosyaları kopyalayın
+cd ~/orion-server-panel
+sudo bash install.sh                              # https://SUNUCU_IP:8443, kendinden imzalı sertifika
+# ya da alan adıyla (A kaydı bu sunucuyu göstermeli):
+sudo bash install.sh --domain panel.ornek.com --email siz@ornek.com
+```
+
+| Seçenek | Açıklama |
+|---|---|
+| `--domain ALAN_ADI` | Panel bu alan adında, Let's Encrypt sertifikasıyla 443'ten yayınlanır. Sertifika alınamazsa kurulum durmaz, panel IP:port adresinde açılır. |
+| `--email E_POSTA` | Let's Encrypt bildirim adresi |
+| `--port PORT` | Alan adı yoksa HTTPS portu (varsayılan 8443) |
+| `--ip-only` | Kayıtlı panel alan adını bırakıp IP:port adresine döner |
+| `--admin-user AD` | İlk yönetici kullanıcı adı (varsayılan `admin`) |
+| `--enable-firewall` | UFW kapalıysa önce SSH portlarına, sonra 80/443/panel portuna izin verip etkinleştirir |
+| `--non-interactive` | Soru sormaz; ilk yönetici parolası üretilir, terminale bir kez yazılır (terminal yoksa `/etc/orion/initial-admin-password`, 0600) |
+| `--mysql-defaults DOSYA` | MySQL root parolalıysa `[client]` user/password içeren dosya |
+
+Script sırasıyla: işletim sistemini ve paketleri kontrol eder; Node.js (≥ 20.11) ve Go'yu (≥ 1.24) doğrular, yoksa resmi sürümü SHA-256 doğrulamasıyla `/opt/orion/toolchain` altına kurar; `orion` sistem kullanıcısını, dizinleri ve gizli anahtarları oluşturur; `orion_panel` veritabanını ve ona özel MySQL kullanıcısını hazırlar; agent, API ve web arayüzünü production modunda derler; migration'ları uygular; systemd servislerini kurar ve sağlıklı başladıklarını bekler; panelin Nginx yapılandırmasını oluşturup `nginx -t` ile test eder; UFW'yi kontrol eder; ilk yönetici hesabını oluşturur; sonunda `orion-doctor` ile sağlık kontrolü yapıp raporu `/etc/orion/install-report.txt` dosyasına yazar.
+
+Script **tekrar çalıştırılabilir**: mevcut `api.env`, `agent.json`, `APP_SECRET`, veritabanı ve panel adresi korunur. Mevcut web sitelerine, Orion'un oluşturmadığı Nginx dosyalarına ve systemd birimlerine dokunmaz (Orion adını taşıyan ama Orion'un oluşturmadığı bir birim bulursa `/etc/orion/backup/` altına yedekler). UFW kapalıysa, `--enable-firewall` verilmedikçe açılmaz; açılırken SSH portu (`sshd -T` ve mevcut SSH bağlantısından okunur) her zaman önce izinli yapılır.
+
+### Güncelleme
+
+```bash
+cd ~/orion-server-panel && git pull
+sudo bash update.sh
+```
+
+Yeni sürüm `/opt/orion/releases/<zaman>` altında derlenir; bu sırada çalışan panel etkilenmez. Ardından panel veritabanı yedeklenir (`/var/backups/orion/panel-*.sql.gz`), migration'lar uygulanır ve `/opt/orion/current` bağlantısı yeni sürüme çevrilir. Servisler 90 saniye içinde sağlıklı yanıt vermezse önceki sürüme ve (migration uygulandıysa) güncelleme öncesi veritabanı yedeğine otomatik dönülür. Son 3 sürüm saklanır.
+
+```bash
+sudo bash update.sh --rollback    # bir önceki sürüme dön (veritabanına dokunmaz)
+sudo orion-doctor                 # servis, soket, HTTPS, sertifika, izin ve disk kontrolü
+sudo orion-admin --reset          # yönetici parolasını sıfırla
+```
+
+### Dizinler
+
+| Yol | İçerik |
+|---|---|
+| `/opt/orion/current` → `releases/<zaman>` | Çalışan sürüm (root sahipli, salt okunur) |
+| `/etc/orion/api.env`, `agent.json`, `agent.token` | Ayarlar ve gizli anahtarlar (`api.env` ve token `root:orion 0640`, `agent.json` `root 0600`) |
+| `/etc/orion/install.env` | Panel alan adı / portu (yeniden kurulumda kullanılır) |
+| `/run/orion/agent.sock` | Agent soketi (`root:orion 0660`) |
+| `/var/lib/orion` | Yüklemeler, Node.js sürümleri |
+| `/var/backups/orion` | Panel DB yedekleri ve site/veritabanı yedekleri (root 0700) |
+| `/var/log/orion` | Kurulum ve güncelleme günlükleri |
+
+Servisler: `orion-agent` (root, yalnızca allowlist işlemleri), `orion-api` (`orion` kullanıcısı, 127.0.0.1:4000), `orion-web` (`orion` kullanıcısı, 127.0.0.1:3000). Dışarıya yalnızca Nginx açılır.
+
+### Önceki elle kurulumdan geçiş
+
+Faz 1-5 döneminde `/opt/orion` altına elle (README adımlarıyla) kurulmuş bir panel varsa `install.sh` bunu algılar: eski dizini `/opt/orion.legacy-<zaman>` olarak saklar, `/etc/orion/api.env` ve `/etc/orion/agent.json` dosyalarını (dolayısıyla `DATABASE_URL`, `APP_SECRET` ve tüm panel verisini) olduğu gibi kullanır ve servis birimlerini yeni düzene göre yeniden yazar. Panel başka bir yoldan, PM2 ile ya da farklı portlarda çalıştırılıyorsa önce o süreçleri durdurun (`sudo ss -ltnp | grep -E ':3000|:4000'`), aksi hâlde yeni servisler port çakışması yüzünden başlamaz ve kurulum hata verir; süreçleri durdurup scripti yeniden çalıştırmanız yeterlidir.

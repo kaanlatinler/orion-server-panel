@@ -54,6 +54,7 @@
     "orion_panel"
   ],
   "mysqlProtectedUsers": [
-    "orion"
+    "orion",
+    "orion_panel"
   ]
 }

@@ -104,7 +104,7 @@ func Default() Config {
 		PHPRunDir:               "/run/php",
 		NodeDistURL:             "https://nodejs.org/dist",
 		MySQLProtectedDatabases: []string{"orion_panel"},
-		MySQLProtectedUsers:     []string{"orion"},
+		MySQLProtectedUsers:     []string{"orion", "orion_panel"},
 	}
 }
 

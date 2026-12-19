@@ -168,7 +168,7 @@ export class WebsitesService {
       nodeRuntime: w.nodeRuntime,
       installDeps: w.installDeps,
       buildCommands: w.buildCommands ?? '',
-      envCount: Object.keys(this.readEnv(w)).length,
+      envCount: this.countEnv(w),
       application: w.application
         ? {
             runtimeId: w.application.runtimeId,
@@ -190,6 +190,15 @@ export class WebsitesService {
           }
         : null,
     };
+  }
+
+  /** Liste ekranı için: çözülemeyen kayıt tüm listeyi bozmasın diye hata yerine null döner. */
+  private countEnv(w: Pick<Website, 'envEncrypted'>): number | null {
+    try {
+      return Object.keys(this.readEnv(w)).length;
+    } catch {
+      return null;
+    }
   }
 
   readEnv(w: Pick<Website, 'envEncrypted'>): EnvVars {

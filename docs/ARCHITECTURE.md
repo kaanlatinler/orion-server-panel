@@ -95,6 +95,13 @@ Orion, tek bir VDS üzerinde çalışan, tek yöneticili bir sunucu ve hosting k
 - İndirme: agent `GET /v1/backups/{kind}/{id}` uç noktasından aynı peer + token doğrulamasıyla akış olarak sunar; API dosyayı diske kopyalamadan tarayıcıya aktarır.
 - API işleri tek kuyrukta sırayla çalıştırır; panel yeniden başlarsa yarıda kalan işler "başarısız" olarak işaretlenir.
 
+### 2.8 Kurulum ve güncelleme (Faz 6)
+- `install.sh` ve `update.sh` ortak fonksiyonları `deploy/lib/common.sh`'den alır. Her sürüm `/opt/orion/releases/<zaman>` altında derlenir; `/opt/orion/current` sembolik bağlantısı atomik (`ln -sfn` + `mv -T`) olarak değiştirilir. systemd birimleri ve `orion-admin` her zaman `current` üzerinden çalışır.
+- Geçişten önce panel veritabanı `mysqldump` ile yedeklenir. Yeni sürüm 90 sn içinde sağlıklı değilse (agent soketi + `/api/v1/health` + `/login`) önceki sürüme, migration uygulanmışsa yedeğe dönülür.
+- Panel Nginx yapılandırması yalnızca Orion işaretini taşıyorsa yeniden yazılır; her değişiklik `nginx -t` ile test edilir, başarısızsa önceki dosya geri konur. Alan adı modunda sertifika alınana kadar mevcut yapılandırmaya dokunulmaz, ACME için geçici ayrı bir HTTP bloğu eklenir.
+- UFW yalnızca açıkça istenirse etkinleştirilir; etkinleştirmeden önce `sshd -T` ve mevcut SSH bağlantısından okunan portlara izin verilir.
+- `orion-doctor` kurulumu değiştirmeden servis, soket izinleri, API/DB, HTTPS, sertifika süresi, dosya izinleri ve disk doluluğunu kontrol eder.
+
 ## 3. API standartları
 - Önek: `/api/v1`.
 - Hata formatı:
@@ -112,15 +119,16 @@ Ayrıntı: `apps/api/prisma/schema.prisma`.
 ## 5. Dosya sistemi düzeni (production)
 | Yol | Sahip | Açıklama |
 |---|---|---|
-| `/opt/orion` | root | Panel kodu (api, web, agent binary) |
-| `/etc/orion/` | root:orion 0750 | `api.env`, `agent.yaml`, `agent.token`, `secret.key` |
+| `/opt/orion/current` → `releases/<zaman>` | root | Çalışan panel sürümü (api, web standalone, agent binary); son 3 sürüm saklanır |
+| `/opt/orion/toolchain` | root | Sistemde uygun sürüm yoksa kurulan Node.js / Go |
+| `/etc/orion/` | root:orion 0750 | `api.env` (0640), `agent.json` (0600), `agent.token` (0640), `install.env`, `tls/` |
 | `/run/orion/agent.sock` | root:orion 0660 | Agent socket |
 | `/var/www/<domain>/` | root:site 0750 | Site kökleri (`public_html` / `app`, `logs`, `.home`, `tmp`, `venv`) |
 | `/var/lib/orion/uploads` | orion 0700 | Geçici yükleme dosyaları |
 | `/opt/orion/runtimes` | root 0755 | Panelden kurulan Node.js sürümleri |
 | `/etc/orion/apps/` | root 0700 | Uygulama ortam değişkeni dosyaları (0600) |
-| `/var/backups/orion/` | root 0700 | Yedekler |
-| `/var/log/orion/` | orion | Panel logları |
+| `/var/backups/orion/` | root 0700 | Site/veritabanı yedekleri (`backups/`) ve güncelleme öncesi panel DB yedekleri |
+| `/var/log/orion/` | root:orion 0750 | Kurulum/güncelleme günlükleri |
 
 ## 6. Fazlar
 1. **Altyapı** — mimari, şema, kimlik doğrulama, Agent, dashboard. ✅
@@ -128,4 +136,4 @@ Ayrıntı: `apps/api/prisma/schema.prisma`.
 3. **Website yayınlama** (static, PHP, Node.js, Python, Git) ✅
 4. **File / Database / Service / Log yöneticileri** ✅
 5. **Yedekleme, geri yükleme, audit, güvenlik testleri** ✅
-6. Kurulum / güncelleme scriptleri, production sertleştirme.
+6. **Kurulum / güncelleme scriptleri, sağlık kontrolü, production testleri** ✅

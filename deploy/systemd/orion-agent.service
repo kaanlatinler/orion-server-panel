@@ -1,15 +1,19 @@
+# Orion Server Panel — install.sh tarafından oluşturuldu
 [Unit]
 Description=Orion Server Panel - Agent (ayrıcalıklı işlemler)
 After=network.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStart=/opt/orion/bin/orion-agent -config /etc/orion/agent.json
+ExecStart=__ROOT__/agent/bin/orion-agent -config /etc/orion/agent.json
 Restart=always
 RestartSec=2
 RuntimeDirectory=orion
 RuntimeDirectoryMode=0750
-# Agent root olarak çalışır ancak dosya sistemi ve çekirdek erişimi kısıtlanır.
+RuntimeDirectoryPreserve=no
+# Agent root olarak çalışır (site kullanıcıları, Nginx, systemd, MySQL yönetimi);
+# çekirdek ayarları ve modülleri gibi gereksiz yetkiler kapatılır.
 NoNewPrivileges=true
 ProtectKernelTunables=true
 ProtectKernelModules=true

@@ -127,7 +127,7 @@ export function SettingsTab({ w }: { w: WebsiteItem }) {
               <Item label="Yayınlanan dizin (document root)" mono copy={w.site.documentRoot} />
             )}
             {w.git && <Item label="Git deposu" mono value={`${w.git.url} (${w.git.branch})`} />}
-            <Item label="Ortam değişkeni" value={`${w.envCount} adet`} />
+            <Item label="Ortam değişkeni" value={w.envCount === null ? 'Çözülemedi (APP_SECRET değişmiş olabilir)' : `${w.envCount} adet`} />
           </dl>
         </CardContent>
       </Card>

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Yönetici hesabı oluşturma / parola sıfırlama.
-#   sudo orion-admin              -> ilk yönetici hesabını oluşturur
-#   sudo orion-admin --reset      -> "admin" kullanıcısının parolasını sıfırlar
+# Orion Server Panel — yönetici hesabı oluşturma / parola sıfırlama.
+#   sudo orion-admin                       -> ilk yönetici hesabını oluşturur
+#   sudo orion-admin --reset               -> "admin" kullanıcısının parolasını sıfırlar
 #   sudo orion-admin --reset --username kaan
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "Bu komut root olarak çalıştırılmalı (sudo)." >&2; exit 1; }
@@ -10,5 +10,5 @@ if [[ " ${args[*]-} " == *" --reset "* && " ${args[*]-} " != *" --username "* ]]
   args+=(--username admin)
 fi
 set -a; . /etc/orion/api.env; set +a
-cd /opt/orion/apps/api
-exec runuser -u orion --preserve-environment -- /usr/bin/node dist/cli/create-admin.js "${args[@]}"
+cd __ROOT__/apps/api
+exec runuser -u orion --preserve-environment -- __NODE__ dist/cli/create-admin.js "${args[@]}"

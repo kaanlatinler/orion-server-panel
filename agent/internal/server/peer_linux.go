@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strconv"
 
 	"golang.org/x/sys/unix"
@@ -50,6 +51,16 @@ func secureSocket(path, group string, dev bool) error {
 	gid, _ := strconv.Atoi(g.Gid)
 	if err := os.Chown(path, 0, gid); err != nil {
 		return err
+	}
+	// systemd RuntimeDirectory (/run/orion) root:root 0750 oluşturulur; API kullanıcısının
+	// socket'e ulaşabilmesi için dizinin grubu da socket grubuna verilir.
+	if dir := filepath.Dir(path); filepath.Base(dir) == "orion" {
+		if err := os.Chown(dir, 0, gid); err != nil {
+			return err
+		}
+		if err := os.Chmod(dir, 0o750); err != nil {
+			return err
+		}
 	}
 	return os.Chmod(path, 0o660)
 }

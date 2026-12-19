@@ -206,7 +206,8 @@ export interface WebsiteItem {
   nodeRuntime: string | null;
   installDeps: boolean;
   buildCommands: string;
-  envCount: number;
+  /** null: kayıtlı değişkenler çözülemedi (APP_SECRET değişmiş olabilir). */
+  envCount: number | null;
   application: {
     runtimeId: string;
     port: number;

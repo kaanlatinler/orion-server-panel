@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Orion Server Panel — kurulum sağlık kontrolü.
+#   sudo orion-doctor
+# Servisleri, agent soketini ve izinlerini, API/web yanıtını, Nginx yapılandırmasını,
+# panel sertifikasının süresini ve dosya izinlerini kontrol eder. Hiçbir şeyi değiştirmez.
+set -uo pipefail
+
+FAIL=0
+WARN=0
+if [[ -t 1 ]]; then G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; N=$'\e[0m'; else G=''; Y=''; R=''; N=''; fi
+pass() { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
+warn() { printf '  %s!%s %s\n' "$Y" "$N" "$*"; WARN=$((WARN + 1)); }
+fail() { printf '  %s✗%s %s\n' "$R" "$N" "$*"; FAIL=$((FAIL + 1)); }
+
+[[ $EUID -eq 0 ]] || { echo "sudo ile çalıştırın: sudo orion-doctor" >&2; exit 2; }
+
+echo "Servisler"
+for s in orion-agent orion-api orion-web nginx mysql; do
+  if systemctl is-active --quiet "$s"; then pass "$s çalışıyor"; else fail "$s çalışmıyor (journalctl -u $s -n 50)"; fi
+done
+for s in orion-agent orion-api orion-web; do
+  systemctl is-enabled --quiet "$s" 2>/dev/null || warn "$s açılışta başlatılmıyor (systemctl enable $s)"
+done
+
+echo "Agent"
+SOCK=/run/orion/agent.sock
+if [[ -S $SOCK ]]; then
+  perm=$(stat -c '%U:%G %a' "$SOCK")
+  [[ $perm == "root:orion 660" ]] && pass "Soket $SOCK ($perm)" || fail "Soket izinleri beklenmedik: $perm (beklenen root:orion 660)"
+else
+  fail "Agent soketi yok: $SOCK"
+fi
+
+echo "API ve web"
+health=$(curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:4000/api/v1/health 2>/dev/null || true)
+if [[ $health == *'"status":"ok"'* ]]; then pass "API sağlıklı"; else fail "API yanıt vermiyor ya da sağlıksız: ${health:-yanıt yok}"; fi
+[[ $health == *'"database":true'* ]] && pass "API veritabanına bağlı" || fail "API veritabanına bağlanamıyor"
+if curl --noproxy '*' -fsS --max-time 5 -o /dev/null http://127.0.0.1:3000/login 2>/dev/null; then pass "Web arayüzü yanıt veriyor"; else fail "Web arayüzü yanıt vermiyor"; fi
+for port in 3000 4000; do
+  if ss -Hltn "sport = :$port" 2>/dev/null | awk '{print $4}' | grep -qvE '^(127\.0\.0\.1|\[::1\]):'; then
+    fail "Port $port dış arayüzlerde dinliyor; yalnızca 127.0.0.1 olmalı"
+  fi
+done
+
+echo "Nginx ve HTTPS"
+CONF=/etc/nginx/sites-available/orion-panel.conf
+if [[ -f $CONF ]]; then
+  nginx -t >/dev/null 2>&1 && pass "nginx -t başarılı" || fail "nginx -t başarısız"
+  cert=$(awk '$1=="ssl_certificate"{gsub(";","",$2); print $2; exit}' "$CONF")
+  if [[ -n $cert && -r $cert ]]; then
+    end=$(openssl x509 -in "$cert" -noout -enddate 2>/dev/null | cut -d= -f2)
+    days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
+    if ((days < 0)); then fail "Panel sertifikasının süresi dolmuş ($end)"
+    elif ((days < 15)); then warn "Panel sertifikası $days gün içinde doluyor"
+    else pass "Panel sertifikası $days gün geçerli"; fi
+  else
+    fail "Panel sertifikası okunamıyor: ${cert:-tanımsız}"
+  fi
+  port=$(awk '$1=="listen" && /ssl/ {gsub(";","",$2); print $2; exit}' "$CONF")
+  name=$(awk '/listen .*ssl/ {f=1} f && $1=="server_name" {gsub(";","",$2); print $2; exit}' "$CONF")
+  port=${port:-443}
+  if [[ -n $name && $name != "_" ]]; then
+    url="https://$name:$port/login"; resolve=(--resolve "$name:$port:127.0.0.1")
+  else
+    url="https://127.0.0.1:$port/login"; resolve=()
+  fi
+  if curl --noproxy '*' -ksS --max-time 5 "${resolve[@]}" -o /dev/null "$url" 2>/dev/null; then pass "HTTPS üzerinden panel açılıyor ($url)"; else fail "$url yanıt vermiyor"; fi
+else
+  fail "Panel Nginx yapılandırması yok: $CONF"
+fi
+
+echo "Dosya izinleri"
+check_perm() {
+  local path=$1 want=$2 got
+  [[ -e $path ]] || { warn "$path yok"; return; }
+  got=$(stat -c '%U:%G %a' "$path")
+  [[ $got == "$want" ]] && pass "$path ($got)" || fail "$path izinleri $got (beklenen $want)"
+}
+check_perm /etc/orion/api.env "root:orion 640"
+check_perm /etc/orion/agent.token "root:orion 640"
+check_perm /etc/orion/agent.json "root:root 600"
+check_perm /var/backups/orion "root:root 700"
+
+echo "Disk"
+for mount in / /var; do
+  use=$(df -P "$mount" 2>/dev/null | awk 'NR==2{gsub("%","",$5); print $5}')
+  [[ -n $use ]] || continue
+  if ((use >= 95)); then fail "$mount %$use dolu"
+  elif ((use >= 85)); then warn "$mount %$use dolu"
+  else pass "$mount %$use dolu"; fi
+done
+
+echo
+if ((FAIL)); then
+  printf '%s%d sorun, %d uyarı bulundu.%s\n' "$R" "$FAIL" "$WARN" "$N"
+  exit 1
+fi
+printf '%sHer şey yolunda%s (%d uyarı).\n' "$G" "$N" "$WARN"

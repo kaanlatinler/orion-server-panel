@@ -1,22 +1,30 @@
+# Orion Server Panel — install.sh tarafından oluşturuldu
 [Unit]
 Description=Orion Server Panel - API
 After=network.target mysql.service orion-agent.service
 Wants=orion-agent.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=orion
 Group=orion
-WorkingDirectory=/opt/orion/apps/api
+WorkingDirectory=__ROOT__/apps/api
 EnvironmentFile=/etc/orion/api.env
-ExecStart=/usr/bin/node dist/main.js
+ExecStart=__NODE__ --enable-source-maps dist/main.js
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/log/orion
+ReadWritePaths=/var/log/orion /var/lib/orion
 PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
 
 [Install]
 WantedBy=multi-user.target
