@@ -2,4 +2,4 @@
 
 package hosting
 
-func listeningServices() map[int]string { return map[int]string{} }
+func listeningServices() map[int]portOwner { return map[int]portOwner{} }

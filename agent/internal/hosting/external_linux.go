@@ -13,7 +13,7 @@ import (
 // listeningServices, yerelde dinleyen TCP portlarını, onları açan sürecin
 // systemd servis adıyla eşler (ör. 3104 -> "demo@qrmenu.service"). Yalnızca
 // /proc okunur.
-func listeningServices() map[int]string {
+func listeningServices() map[int]portOwner {
 	inodePort := map[string]int{}
 	for _, f := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 		fh, err := os.Open(f)
@@ -40,7 +40,7 @@ func listeningServices() map[int]string {
 		}
 		fh.Close()
 	}
-	out := map[int]string{}
+	out := map[int]portOwner{}
 	if len(inodePort) == 0 {
 		return out
 	}
@@ -69,9 +69,9 @@ func listeningServices() map[int]string {
 					unit = "-"
 				}
 			}
-			if unit != "-" {
-				out[port] = unit
-			}
+			o := portOwner{Service: strings.TrimPrefix(unit, "-")}
+			o.Dir, _ = os.Readlink(filepath.Join(p, "cwd"))
+			out[port] = o
 		}
 	}
 	return out

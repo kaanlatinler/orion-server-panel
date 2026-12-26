@@ -65,6 +65,7 @@ func run(cfgPath string, log *slog.Logger) error {
 	ops.RegisterHosting(reg, hm)
 	ops.RegisterWebsites(reg, hm)
 	ops.RegisterFiles(reg, hm)
+	ops.RegisterRootFS(reg, hm)
 	ops.RegisterDatabases(reg, hm)
 	ops.RegisterLogs(reg, hm)
 	ops.RegisterBackups(reg, hm)
@@ -74,6 +75,7 @@ func run(cfgPath string, log *slog.Logger) error {
 		return err
 	}
 	srv.HandleBackupDownload(hm.OpenBackup)
+	srv.HandleRootDownload(hm.ServeRootDownload)
 	ln, err := srv.Listen()
 	if err != nil {
 		return err

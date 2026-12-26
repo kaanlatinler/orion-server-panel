@@ -25,6 +25,7 @@ var backupIDRe = regexp.MustCompile(`^c[a-z0-9]{20,32}$`)
 var BackupKinds = map[string]string{
 	"files":    ".tar.gz",
 	"database": ".sql.gz",
+	"config":   ".tar.gz",
 }
 
 // BackupInfo, oluşturulan yedeğin bilgisidir.
@@ -180,11 +181,11 @@ func (m *Manager) BackupFiles(ctx context.Context, name, rootPath, id string) (B
 }
 
 // BackupDatabase, veritabanını mysqldump ile gzip'li olarak yedekler.
-func (m *Manager) BackupDatabase(ctx context.Context, name, id string) (BackupInfo, error) {
-	if err := m.checkDB(name, false); err != nil {
+func (m *Manager) BackupDatabase(ctx context.Context, engine, name, id string) (BackupInfo, error) {
+	if err := m.checkEngineDB(engine, name, false); err != nil {
 		return BackupInfo{}, err
 	}
-	if systemDBs[strings.ToLower(name)] {
+	if engine != "postgres" && systemDBs[strings.ToLower(name)] {
 		return BackupInfo{}, opErr("sistem veritabanları panelden yedeklenmez")
 	}
 	final, err := m.BackupPath("database", id)
@@ -197,9 +198,7 @@ func (m *Manager) BackupDatabase(ctx context.Context, name, id string) (BackupIn
 	if _, err := os.Lstat(final); err == nil {
 		return BackupInfo{}, opErr("bu kimlikle bir yedek zaten var")
 	}
-	if rows, err := m.sql(ctx, fmt.Sprintf("SELECT COALESCE(SUM(data_length+index_length),0) FROM information_schema.TABLES WHERE table_schema=%s;", sqlString(name))); err == nil && len(rows) == 1 {
-		var size int64
-		fmt.Sscan(rows[0][0], &size)
+	if size := m.dbSize(ctx, engine, name); size > 0 {
 		if err := m.requireFree(size / 2); err != nil {
 			return BackupInfo{}, err
 		}
@@ -211,18 +210,13 @@ func (m *Manager) BackupDatabase(ctx context.Context, name, id string) (BackupIn
 		return BackupInfo{}, opErr("yedek dosyası oluşturulamadı: %v", err)
 	}
 	gz := gzip.NewWriter(f)
-	res, err := execx.RunIO(ctx, 6*time.Hour, nil, gz, "mysqldump", m.mysqlArgs(
-		"--single-transaction", "--quick", "--routines", "--triggers", "--events",
-		"--default-character-set=utf8mb4", "--no-tablespaces", "--hex-blob", "--", name)...)
+	err = m.dumpDB(ctx, engine, name, gz)
 	cerr := gz.Close()
 	if ferr := f.Close(); cerr == nil {
 		cerr = ferr
 	}
 	if err != nil {
-		return BackupInfo{}, opErr("mysqldump çalıştırılamadı: %v", err)
-	}
-	if res.ExitCode != 0 {
-		return BackupInfo{}, opErr("veritabanı yedeklenemedi: %s", mysqlError(res.Stderr))
+		return BackupInfo{}, err
 	}
 	if cerr != nil {
 		return BackupInfo{}, opErr("yedek yazılamadı: %v", cerr)
@@ -235,8 +229,8 @@ func (m *Manager) BackupDatabase(ctx context.Context, name, id string) (BackupIn
 // toplamı doğrulanmış bir dosyadır; görünüm/rutin sahipliklerini (DEFINER) korumak için
 // root ile ve yalnızca hedef veritabanı seçili olarak çalıştırılır. Veritabanı düzeyindeki
 // yetkiler MySQL'de korunur.
-func (m *Manager) RestoreDatabase(ctx context.Context, name, id, sum string) error {
-	if err := m.checkDB(name, true); err != nil {
+func (m *Manager) RestoreDatabase(ctx context.Context, engine, name, id, sum string) error {
+	if err := m.checkEngineDB(engine, name, true); err != nil {
 		return err
 	}
 	path, err := m.BackupPath("database", id)
@@ -244,16 +238,6 @@ func (m *Manager) RestoreDatabase(ctx context.Context, name, id, sum string) err
 		return err
 	}
 	if err := verifyBackup(path, sum); err != nil {
-		return err
-	}
-	charset, collation := "utf8mb4", "utf8mb4_unicode_ci"
-	if rows, err := m.sql(ctx, fmt.Sprintf("SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=%s;", sqlString(name))); err == nil && len(rows) == 1 && len(rows[0]) == 2 {
-		charset, collation = rows[0][0], rows[0][1]
-	}
-	if !charsetRe.MatchString(charset) || !collateRe.MatchString(collation) {
-		charset, collation = "utf8mb4", "utf8mb4_unicode_ci"
-	}
-	if _, err := m.sql(ctx, fmt.Sprintf("DROP DATABASE IF EXISTS %s;\nCREATE DATABASE %s CHARACTER SET %s COLLATE %s;", ident(name), ident(name), charset, collation)); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscallNoFollow, 0)
@@ -266,7 +250,25 @@ func (m *Manager) RestoreDatabase(ctx context.Context, name, id, sum string) err
 		return opErr("yedek açılamadı (gzip): %v", err)
 	}
 	defer gz.Close()
-	res, err := execx.RunIO(ctx, 6*time.Hour, gz, io.Discard, "mysql", m.mysqlArgs("--default-character-set=utf8mb4", "--binary-mode", "--", name)...)
+	if engine == "postgres" {
+		return m.pgReplace(ctx, name, gz)
+	}
+	return m.mysqlReplace(ctx, name, gz)
+}
+
+// mysqlReplace, veritabanını aynı karakter setiyle yeniden oluşturup dökümü içe aktarır.
+func (m *Manager) mysqlReplace(ctx context.Context, name string, r io.Reader) error {
+	charset, collation := "utf8mb4", "utf8mb4_unicode_ci"
+	if rows, err := m.sql(ctx, fmt.Sprintf("SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=%s;", sqlString(name))); err == nil && len(rows) == 1 && len(rows[0]) == 2 {
+		charset, collation = rows[0][0], rows[0][1]
+	}
+	if !charsetRe.MatchString(charset) || !collateRe.MatchString(collation) {
+		charset, collation = "utf8mb4", "utf8mb4_unicode_ci"
+	}
+	if _, err := m.sql(ctx, fmt.Sprintf("DROP DATABASE IF EXISTS %s;\nCREATE DATABASE %s CHARACTER SET %s COLLATE %s;", ident(name), ident(name), charset, collation)); err != nil {
+		return err
+	}
+	res, err := execx.RunIO(ctx, 6*time.Hour, r, io.Discard, "mysql", m.mysqlArgs("--default-character-set=utf8mb4", "--binary-mode", "--", name)...)
 	if err != nil {
 		return opErr("geri yükleme çalıştırılamadı: %v", err)
 	}
@@ -304,4 +306,15 @@ func (m *Manager) OpenBackup(kind, id string) (*os.File, os.FileInfo, error) {
 		return nil, nil, opErr("yedek geçersiz")
 	}
 	return f, st, nil
+}
+
+func (m *Manager) requireFreeAt(dir string, need int64) error {
+	free, err := freeBytes(dir)
+	if err != nil {
+		return nil
+	}
+	if free < need+512<<20 {
+		return opErr("geri yükleme için yeterli disk alanı yok: tahmini %s gerekli, %s boş", humanBytes(need+512<<20), humanBytes(free))
+	}
+	return nil
 }

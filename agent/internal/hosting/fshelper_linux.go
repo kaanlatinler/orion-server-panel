@@ -18,7 +18,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
@@ -125,10 +127,19 @@ func fsErrText(err error) string {
 	return err.Error()
 }
 
-var nameCache = map[string]string{}
+var (
+	nameCacheMu sync.Mutex
+	nameCacheAt time.Time
+	nameCache   = map[string]string{}
+)
 
 func lookupName(id uint32, group bool) string {
 	key := fmt.Sprintf("%v:%d", group, id)
+	nameCacheMu.Lock()
+	defer nameCacheMu.Unlock()
+	if time.Since(nameCacheAt) > 30*time.Second { // agent uzun süre çalışır; yeni kullanıcılar görünmeli
+		nameCache, nameCacheAt = map[string]string{}, time.Now()
+	}
 	if v, ok := nameCache[key]; ok {
 		return v
 	}

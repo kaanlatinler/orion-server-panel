@@ -108,6 +108,12 @@ func Default() Config {
 	}
 }
 
+// builtinPatterns, mevcut kurulumların agent.json dosyası değişmeden tanınan ek servislerdir.
+var builtinPatterns = regexp.MustCompile(`^(mariadb|postgresql|postgresql@[0-9]{1,2}-[a-z0-9_-]{1,32}|redis-server|apache2|fail2ban|memcached|mongod|certbot)$`)
+
+// builtinCritical: durdurulursa panel veya siteler çalışmaz; yalnızca yeniden başlatılabilir.
+var builtinCritical = map[string]bool{"mariadb": true}
+
 var serviceNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9@._-]{0,127}$`)
 
 // Load, dosyayı okur (yoksa varsayılanlar), ortam değişkenlerini uygular ve doğrular.
@@ -192,6 +198,9 @@ func (c *Config) validate() error {
 
 // ServiceCritical, servisin durdurulması engellenen kritik bir servis olup olmadığını döndürür.
 func (c *Config) ServiceCritical(name string) bool {
+	if builtinCritical[name] {
+		return true
+	}
 	for _, s := range c.CriticalServices {
 		if s == name {
 			return true
@@ -215,5 +224,5 @@ func (c *Config) ServiceAllowed(name string) bool {
 			return true
 		}
 	}
-	return false
+	return builtinPatterns.MatchString(name)
 }

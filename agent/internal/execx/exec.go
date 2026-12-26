@@ -28,9 +28,12 @@ var Binaries = map[string][]string{
 	"useradd":    {"/usr/sbin/useradd"},
 	"usermod":    {"/usr/sbin/usermod"},
 	"composer":   {"/usr/local/bin/composer", "/usr/bin/composer"},
-	"mysql":      {"/usr/bin/mysql"},
+	"mysql":      {"/usr/bin/mysql", "/usr/bin/mariadb", "/usr/local/mysql/bin/mysql"},
 	"sshd":       {"/usr/sbin/sshd"},
-	"mysqldump":  {"/usr/bin/mysqldump"},
+	"visudo":     {"/usr/sbin/visudo"},
+	"mysqldump":  {"/usr/bin/mysqldump", "/usr/bin/mariadb-dump", "/usr/local/mysql/bin/mysqldump"},
+	"psql":       {"/usr/bin/psql"},
+	"pg_dump":    {"/usr/bin/pg_dump"},
 }
 
 func init() {

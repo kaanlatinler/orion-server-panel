@@ -149,6 +149,18 @@ func (s *Server) HandleBackupDownload(open BackupOpener) {
 	})
 }
 
+// HandleRootDownload, dosya yöneticisi indirmelerini akış olarak sunar. Yollar agent'ta yeniden doğrulanır.
+func (s *Server) HandleRootDownload(serve func(w http.ResponseWriter, r *http.Request, paths []string) error) {
+	s.mux.HandleFunc("GET /v1/rootfs/download", func(w http.ResponseWriter, r *http.Request) {
+		if !s.guard(w, r) {
+			return
+		}
+		if err := serve(w, r, r.URL.Query()["path"]); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, ops.Failed("%v", err))
+		}
+	})
+}
+
 func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	if !s.guard(w, r) {

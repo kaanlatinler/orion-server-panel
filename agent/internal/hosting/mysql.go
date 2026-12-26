@@ -2,6 +2,7 @@ package hosting
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -27,8 +28,25 @@ var (
 	charsetRe  = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 	collateRe  = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
 	systemDBs  = map[string]bool{"mysql": true, "sys": true, "information_schema": true, "performance_schema": true}
-	systemUser = map[string]bool{"root": true, "debian-sys-maint": true, "mysql.sys": true, "mysql.session": true, "mysql.infoschema": true}
+	systemUser = map[string]bool{"root": true, "debian-sys-maint": true, "mysql": true, "mariadb.sys": true, "mysql.sys": true, "mysql.session": true, "mysql.infoschema": true}
+	// Panel dışında oluşturulmuş hesaplarda görülebilen bağlantı adresleri.
+	anyHostRe = regexp.MustCompile(`^[A-Za-z0-9._%:/-]{1,255}$`)
 )
+
+// validExistingName, panel dışında oluşturulmuş veritabanı/kullanıcı adlarını kabul eder
+// ("shop-db" gibi). Değerler her zaman kaçışlanarak SQL'e girer; burada yalnızca denetim
+// karakterleri, yol ayırıcılar ve seçenek sanılabilecek ("-" ile başlayan) adlar reddedilir.
+func validExistingName(n string, max int) bool {
+	if n == "" || len(n) > max || n[0] == '-' || strings.ContainsAny(n, "/\\") || strings.TrimSpace(n) != n {
+		return false
+	}
+	for _, r := range n {
+		if r < 0x20 || r == 0x7f || r == 0xfffd {
+			return false
+		}
+	}
+	return true
+}
 
 // DBInfo, veritabanı özetidir.
 type DBInfo struct {
@@ -36,6 +54,10 @@ type DBInfo struct {
 	SizeBytes int64  `json:"sizeBytes"`
 	Tables    int    `json:"tables"`
 	Protected bool   `json:"protected"`
+	Charset   string `json:"charset"`
+	Collation string `json:"collation"`
+	// Owner yalnızca PostgreSQL'de doludur.
+	Owner string `json:"owner,omitempty"`
 }
 
 // DBUserInfo, MySQL kullanıcısıdır.
@@ -43,6 +65,10 @@ type DBUserInfo struct {
 	User      string `json:"user"`
 	Host      string `json:"host"`
 	Protected bool   `json:"protected"`
+	// Superuser: tüm veritabanlarında tam yetkili (PostgreSQL superuser veya MySQL genel yetki).
+	Superuser bool `json:"superuser"`
+	// Locked: hesap kilitli veya parola ile giriş kapalı.
+	Locked bool `json:"locked"`
 }
 
 // DBGrantInfo, kullanıcının veritabanı yetkisidir.
@@ -55,7 +81,13 @@ type DBGrantInfo struct {
 
 // DBOverview, db.list sonucudur.
 type DBOverview struct {
-	Version   string        `json:"version"`
+	Engine  string `json:"engine"`
+	Flavor  string `json:"flavor"`
+	Version string `json:"version"`
+	// Bağlantı bilgileri (parola içermez).
+	Port      int           `json:"port"`
+	Socket    string        `json:"socket"`
+	Listen    string        `json:"listen"`
 	Databases []DBInfo      `json:"databases"`
 	Users     []DBUserInfo  `json:"users"`
 	Grants    []DBGrantInfo `json:"grants"`
@@ -86,8 +118,8 @@ func (m *Manager) userProtected(user string) bool {
 }
 
 func (m *Manager) checkDB(name string, write bool) error {
-	if !dbNameRe.MatchString(name) {
-		return opErr("veritabanı adı yalnızca harf, rakam ve _ içerebilir (en fazla 64 karakter)")
+	if !validExistingName(name, 64) {
+		return opErr("geçersiz veritabanı adı: %q", name)
 	}
 	if write && m.dbProtected(name) {
 		return opErr("%s sistem veya panel veritabanıdır; değiştirilemez", name)
@@ -96,10 +128,10 @@ func (m *Manager) checkDB(name string, write bool) error {
 }
 
 func (m *Manager) checkUser(user, host string) error {
-	if !dbUserRe.MatchString(user) {
-		return opErr("kullanıcı adı yalnızca harf, rakam ve _ içerebilir (en fazla 32 karakter)")
+	if !validExistingName(user, 80) {
+		return opErr("geçersiz kullanıcı adı: %q", user)
 	}
-	if !dbHostRe.MatchString(host) {
+	if !anyHostRe.MatchString(host) {
 		return opErr("geçersiz bağlantı adresi (host): %q", host)
 	}
 	if m.userProtected(user) {
@@ -129,7 +161,7 @@ func sqlString(s string) string {
 	return "'" + s + "'"
 }
 
-func ident(s string) string { return "`" + s + "`" }
+func ident(s string) string { return "`" + strings.ReplaceAll(s, "`", "``") + "`" }
 
 func account(user, host string) string { return sqlString(user) + "@" + sqlString(host) }
 
@@ -198,23 +230,34 @@ func mysqlError(stderr string) string {
 // DBList, veritabanlarını, kullanıcıları ve yetkileri listeler.
 func (m *Manager) DBList(ctx context.Context) (DBOverview, error) {
 	rows, err := m.sql(ctx, `SELECT VERSION();
-SELECT '#DB', s.SCHEMA_NAME, COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0), COUNT(t.TABLE_NAME) FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME;
+SHOW VARIABLES WHERE Variable_name IN ('port','socket','bind_address','version_comment');
+SELECT '#DB', s.SCHEMA_NAME, COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0), COUNT(t.TABLE_NAME), s.DEFAULT_CHARACTER_SET_NAME, s.DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME GROUP BY s.SCHEMA_NAME, s.DEFAULT_CHARACTER_SET_NAME, s.DEFAULT_COLLATION_NAME ORDER BY s.SCHEMA_NAME;
 SELECT '#U', User, Host FROM mysql.user ORDER BY User, Host;
-SELECT '#G', GRANTEE, TABLE_SCHEMA, PRIVILEGE_TYPE FROM information_schema.SCHEMA_PRIVILEGES ORDER BY GRANTEE, TABLE_SCHEMA;`)
+SELECT '#G', GRANTEE, TABLE_SCHEMA, PRIVILEGE_TYPE FROM information_schema.SCHEMA_PRIVILEGES ORDER BY GRANTEE, TABLE_SCHEMA;
+SELECT '#G', GRANTEE, '*', PRIVILEGE_TYPE FROM information_schema.USER_PRIVILEGES WHERE PRIVILEGE_TYPE <> 'USAGE' ORDER BY GRANTEE;`)
 	if err != nil {
 		return DBOverview{}, err
 	}
-	out := DBOverview{Databases: []DBInfo{}, Users: []DBUserInfo{}, Grants: []DBGrantInfo{}}
+	out := DBOverview{Engine: "mysql", Flavor: "MySQL", Databases: []DBInfo{}, Users: []DBUserInfo{}, Grants: []DBGrantInfo{}}
 	grants := map[string]*DBGrantInfo{}
 	var order []string
 	for _, r := range rows {
 		switch {
 		case len(r) == 1 && out.Version == "":
 			out.Version = r[0]
-		case r[0] == "#DB" && len(r) == 4:
+			if strings.Contains(strings.ToLower(r[0]), "mariadb") {
+				out.Flavor = "MariaDB"
+			}
+		case len(r) == 2 && r[0] == "port":
+			out.Port, _ = strconv.Atoi(r[1])
+		case len(r) == 2 && r[0] == "socket":
+			out.Socket = r[1]
+		case len(r) == 2 && r[0] == "bind_address":
+			out.Listen = r[1]
+		case r[0] == "#DB" && len(r) == 6:
 			size, _ := strconv.ParseInt(r[2], 10, 64)
 			n, _ := strconv.Atoi(r[3])
-			out.Databases = append(out.Databases, DBInfo{Name: r[1], SizeBytes: size, Tables: n, Protected: m.dbProtected(r[1])})
+			out.Databases = append(out.Databases, DBInfo{Name: r[1], SizeBytes: size, Tables: n, Protected: m.dbProtected(r[1]), Charset: r[4], Collation: r[5]})
 		case r[0] == "#U" && len(r) == 3:
 			out.Users = append(out.Users, DBUserInfo{User: r[1], Host: r[2], Protected: m.userProtected(r[1])})
 		case r[0] == "#G" && len(r) == 4:
@@ -234,7 +277,15 @@ SELECT '#G', GRANTEE, TABLE_SCHEMA, PRIVILEGE_TYPE FROM information_schema.SCHEM
 		}
 	}
 	for _, k := range order {
-		out.Grants = append(out.Grants, *grants[k])
+		g := *grants[k]
+		out.Grants = append(out.Grants, g)
+		if g.Database == "*" {
+			for i := range out.Users {
+				if out.Users[i].User == g.User && out.Users[i].Host == g.Host && contains(g.Privileges, "SELECT") && contains(g.Privileges, "INSERT") {
+					out.Users[i].Superuser = true
+				}
+			}
+		}
 	}
 	return out, nil
 }
@@ -250,6 +301,9 @@ func parseGrantee(s string) (string, string, bool) {
 
 // DBCreate, veritabanı oluşturur.
 func (m *Manager) DBCreate(ctx context.Context, name, charset, collation string) error {
+	if !dbNameRe.MatchString(name) {
+		return opErr("veritabanı adı yalnızca harf, rakam ve _ içerebilir (en fazla 64 karakter)")
+	}
 	if err := m.checkDB(name, true); err != nil {
 		return err
 	}
@@ -266,6 +320,18 @@ func (m *Manager) DBCreate(ctx context.Context, name, charset, collation string)
 	return err
 }
 
+// DBAlter, varsayılan karakter setini değiştirir. Mevcut tablolar ve veriler değişmez.
+func (m *Manager) DBAlter(ctx context.Context, name, charset, collation string) error {
+	if err := m.checkDB(name, true); err != nil {
+		return err
+	}
+	if !charsetRe.MatchString(charset) || !collateRe.MatchString(collation) || !strings.HasPrefix(collation, charset+"_") {
+		return opErr("geçersiz karakter seti veya karşılaştırma (collation)")
+	}
+	_, err := m.sql(ctx, fmt.Sprintf("ALTER DATABASE %s CHARACTER SET %s COLLATE %s;", ident(name), charset, collation))
+	return err
+}
+
 // DBDrop, veritabanını siler.
 func (m *Manager) DBDrop(ctx context.Context, name string) error {
 	if err := m.checkDB(name, true); err != nil {
@@ -277,6 +343,12 @@ func (m *Manager) DBDrop(ctx context.Context, name string) error {
 
 // DBUserCreate, kullanıcı oluşturur.
 func (m *Manager) DBUserCreate(ctx context.Context, user, host, password string) error {
+	if !dbUserRe.MatchString(user) {
+		return opErr("kullanıcı adı yalnızca harf, rakam ve _ içerebilir (en fazla 32 karakter)")
+	}
+	if !dbHostRe.MatchString(host) {
+		return opErr("geçersiz bağlantı adresi (host): %q", host)
+	}
 	if err := m.checkUser(user, host); err != nil {
 		return err
 	}
@@ -326,16 +398,27 @@ func (m *Manager) DBGrant(ctx context.Context, user, host, db, level string) err
 		return opErr("geçersiz yetki düzeyi: %q", level)
 	}
 	acc := account(user, host)
-	// Önce mevcut yetkiler kaldırılır (yoksa hata vermemesi için IF EXISTS ile).
-	stmt := fmt.Sprintf("REVOKE IF EXISTS ALL PRIVILEGES ON %s.* FROM %s IGNORE UNKNOWN USER;\nGRANT %s ON %s.* TO %s;", ident(db), acc, privs, ident(db), acc)
-	if _, err := m.sql(ctx, stmt); err != nil {
-		// MySQL < 8.0.30 "REVOKE IF EXISTS" desteklemez: eski yoldan dene.
-		if !strings.Contains(err.Error(), "syntax") {
-			return err
-		}
-		_, _ = m.sql(ctx, fmt.Sprintf("REVOKE ALL PRIVILEGES ON %s.* FROM %s;", ident(db), acc))
-		_, err = m.sql(ctx, fmt.Sprintf("GRANT %s ON %s.* TO %s;", privs, ident(db), acc))
+	if err := m.revokeDB(ctx, acc, db); err != nil {
 		return err
+	}
+	_, err := m.sql(ctx, fmt.Sprintf("GRANT %s ON %s.* TO %s;", privs, ident(db), acc))
+	return err
+}
+
+// revokeDB, kullanıcının veritabanındaki yetkilerini kaldırır. Elle verilmiş yetkilerde "_"
+// kaçışlı ("a\\_b") yazılmış olabileceğinden iki yazım da denenir; olmayan yetki hata sayılmaz.
+func (m *Manager) revokeDB(ctx context.Context, acc, db string) error {
+	forms := []string{db}
+	if esc := strings.ReplaceAll(strings.ReplaceAll(db, "_", `\_`), "%", `\%`); esc != db {
+		forms = append(forms, esc)
+	}
+	for _, f := range forms {
+		if _, err := m.sql(ctx, fmt.Sprintf("REVOKE ALL PRIVILEGES, GRANT OPTION ON %s.* FROM %s;", ident(f), acc)); err != nil && !strings.Contains(err.Error(), "no such grant") {
+			// MySQL "ALL PRIVILEGES, GRANT OPTION" yazımını yalnızca genel düzeyde kabul eder.
+			if _, err := m.sql(ctx, fmt.Sprintf("REVOKE ALL PRIVILEGES ON %s.* FROM %s;", ident(f), acc)); err != nil && !strings.Contains(err.Error(), "no such grant") {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -348,8 +431,7 @@ func (m *Manager) DBRevoke(ctx context.Context, user, host, db string) error {
 	if err := m.checkDB(db, true); err != nil {
 		return err
 	}
-	_, err := m.sql(ctx, fmt.Sprintf("REVOKE ALL PRIVILEGES ON %s.* FROM %s;", ident(db), account(user, host)))
-	return err
+	return m.revokeDB(ctx, account(user, host), db)
 }
 
 // tempFileForAPI, UploadDir içinde API kullanıcısına ait geçici dosya oluşturur.
@@ -371,12 +453,42 @@ func (m *Manager) tempFileForAPI(pattern string) (*os.File, error) {
 	return f, nil
 }
 
+// dumpDB, veritabanını SQL olarak w'ye yazar.
+func (m *Manager) dumpDB(ctx context.Context, engine, name string, w io.Writer) error {
+	if engine == "postgres" {
+		return m.pgDump(ctx, name, w)
+	}
+	res, err := execx.RunIO(ctx, 6*time.Hour, nil, w, "mysqldump", m.mysqlArgs(
+		"--single-transaction", "--quick", "--routines", "--triggers", "--events",
+		"--default-character-set=utf8mb4", "--no-tablespaces", "--hex-blob", "--", name)...)
+	if err != nil {
+		return opErr("mysqldump çalıştırılamadı: %v", err)
+	}
+	if res.ExitCode != 0 {
+		return opErr("veritabanı dökümü alınamadı: %s", mysqlError(res.Stderr))
+	}
+	return nil
+}
+
+// maybeGzip, içerik gzip ise açarak okur (".sql.gz" dosyaları).
+func maybeGzip(r io.Reader) (io.Reader, error) {
+	br := bufio.NewReader(r)
+	if b, _ := br.Peek(2); len(b) == 2 && b[0] == 0x1f && b[1] == 0x8b {
+		gz, err := gzip.NewReader(br)
+		if err != nil {
+			return nil, opErr("gzip dosyası bozuk: %v", err)
+		}
+		return gz, nil
+	}
+	return br, nil
+}
+
 // DBExport, veritabanını mysqldump ile SQL dosyasına aktarır ve dosya yolunu döndürür (API okuyup siler).
-func (m *Manager) DBExport(ctx context.Context, name string) (map[string]any, error) {
-	if err := m.checkDB(name, false); err != nil {
+func (m *Manager) DBExport(ctx context.Context, engine, name string) (map[string]any, error) {
+	if err := m.checkEngineDB(engine, name, false); err != nil {
 		return nil, err
 	}
-	if systemDBs[strings.ToLower(name)] {
+	if engine != "postgres" && systemDBs[strings.ToLower(name)] {
 		return nil, opErr("sistem veritabanları dışa aktarılamaz")
 	}
 	f, err := m.tempFileForAPI("sql-*")
@@ -391,14 +503,8 @@ func (m *Manager) DBExport(ctx context.Context, name string) (map[string]any, er
 		}
 	}()
 	cw := &countWriter{w: f}
-	res, err := execx.RunIO(ctx, 2*time.Hour, nil, cw, "mysqldump", m.mysqlArgs(
-		"--single-transaction", "--quick", "--routines", "--triggers", "--events",
-		"--default-character-set=utf8mb4", "--no-tablespaces", "--hex-blob", "--", name)...)
-	if err != nil {
-		return nil, opErr("mysqldump çalıştırılamadı: %v", err)
-	}
-	if res.ExitCode != 0 {
-		return nil, opErr("dışa aktarma başarısız: %s", mysqlError(res.Stderr))
+	if err := m.dumpDB(ctx, engine, name, cw); err != nil {
+		return nil, err
 	}
 	ok = true
 	return map[string]any{"file": f.Name(), "size": cw.n, "name": fmt.Sprintf("%s-%s.sql", name, time.Now().Format("20060102-150405"))}, nil
@@ -406,13 +512,13 @@ func (m *Manager) DBExport(ctx context.Context, name string) (map[string]any, er
 
 // DBImport, SQL dosyasını içe aktarır. Dosya yalnızca hedef veritabanında yetkili, geçici bir MySQL
 // kullanıcısıyla çalıştırılır; böylece SQL dosyası başka veritabanlarına veya kullanıcılara dokunamaz.
-func (m *Manager) DBImport(ctx context.Context, name, source string) (map[string]any, error) {
+func (m *Manager) DBImport(ctx context.Context, engine, name, source string) (map[string]any, error) {
 	defer func() {
 		if CleanUnder(m.Cfg.UploadDir, source) == nil {
 			_ = os.Remove(source)
 		}
 	}()
-	if err := m.checkDB(name, true); err != nil {
+	if err := m.checkEngineDB(engine, name, true); err != nil {
 		return nil, err
 	}
 	if err := CleanUnder(m.Cfg.UploadDir, source); err != nil || source == m.Cfg.UploadDir {
@@ -428,7 +534,16 @@ func (m *Manager) DBImport(ctx context.Context, name, source string) (map[string
 	}
 	defer src.Close()
 
-	if err := m.importReader(ctx, name, src); err != nil {
+	r, err := maybeGzip(src)
+	if err != nil {
+		return nil, err
+	}
+	if engine == "postgres" {
+		err = m.pgImport(ctx, name, r)
+	} else {
+		err = m.importReader(ctx, name, r)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true, "bytes": st.Size()}, nil

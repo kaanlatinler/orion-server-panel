@@ -100,14 +100,3 @@ func (m *Manager) RestoreFiles(ctx context.Context, name, rootPath, id, sum stri
 	_ = os.RemoveAll(old)
 	return nil
 }
-
-func (m *Manager) requireFreeAt(dir string, need int64) error {
-	free, err := freeBytes(dir)
-	if err != nil {
-		return nil
-	}
-	if free < need+512<<20 {
-		return opErr("geri yükleme için yeterli disk alanı yok: tahmini %s gerekli, %s boş", humanBytes(need+512<<20), humanBytes(free))
-	}
-	return nil
-}

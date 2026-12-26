@@ -4,6 +4,7 @@ go 1.24.7
 
 require (
 	github.com/shirou/gopsutil/v4 v4.25.9
+	golang.org/x/net v0.44.0
 	golang.org/x/sys v0.36.0
 )
 

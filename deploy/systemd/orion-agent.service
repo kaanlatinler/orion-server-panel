@@ -20,7 +20,6 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
-PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target
