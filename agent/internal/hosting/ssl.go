@@ -3,6 +3,7 @@ package hosting
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
@@ -149,10 +150,22 @@ func (m *Manager) checkOne(ctx context.Context, name string, expected []string, 
 	return r
 }
 
+// httpCheck, Let's Encrypt'in HTTP-01 davranışını izler: yönlendirmeler (yalnızca 80 ve 443'e, en çok
+// 10 adım) takip edilir ve bu aşamada sertifika geçerliliğine bakılmaz.
 func httpCheck(ctx context.Context, name, path, token string) (bool, string) {
 	client := &http.Client{
-		Timeout:       8 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Timeout: 8 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, // yalnızca rastgele doğrulama dosyası okunur
+			DisableKeepAlives: true,
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			port := req.URL.Port()
+			if len(via) >= 10 || (req.URL.Scheme != "http" && req.URL.Scheme != "https") || (port != "" && port != "80" && port != "443") {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+name+path, nil)
 	req.Header.Set("User-Agent", "Orion-Agent-Precheck")
@@ -249,7 +262,7 @@ func (m *Manager) Renew(ctx context.Context, name string, force bool) (CertInfo,
 	if !ValidHostname(name) {
 		return CertInfo{}, opErr("geçersiz alan adı: %q", name)
 	}
-	args := []string{"renew", "--cert-name", name, "--non-interactive"}
+	args := []string{"renew", "--cert-name", name, "--non-interactive", "--no-random-sleep-on-renew"}
 	if force {
 		args = append(args, "--force-renewal")
 	}

@@ -145,7 +145,7 @@ func (m *Manager) RenewCert(ctx context.Context, name string, force bool) (CertI
 	if _, err := os.Stat(filepath.Join(m.Cfg.LetsEncryptDir, "renewal", name+".conf")); err != nil {
 		return CertItem{}, opErr("%s için Certbot yenileme tanımı yok", name)
 	}
-	args := []string{"renew", "--cert-name", name, "--non-interactive"}
+	args := []string{"renew", "--cert-name", name, "--non-interactive", "--no-random-sleep-on-renew"}
 	if force {
 		args = append(args, "--force-renewal")
 	}
@@ -255,13 +255,23 @@ func (m *Manager) prepareExternalAcme(ctx context.Context, hostname string) (nam
 	}
 	covered := map[string]bool{}
 	edits := map[string][]ngxEdit{}
+	redirects := false // 80 portu blok düzeyinde yönlendiriyor (ör. "return 301 https://…")
+	for _, s := range servers {
+		if http, _ := s.listens(); http && (len(s.dir.find("return")) > 0 || len(s.dir.find("if")) > 0 || len(s.dir.find("rewrite")) > 0) {
+			redirects = true
+		}
+	}
 	for _, s := range servers {
 		http, _ := s.listens()
-		if !http {
-			continue
+		if http {
+			for _, n := range s.names() {
+				covered[n] = true
+			}
 		}
-		for _, n := range s.names() {
-			covered[n] = true
+		// Blok düzeyindeki return, location'lardan önce çalışır: böyle bir bloğa konum eklemek işe
+		// yaramaz. Let's Encrypt yönlendirmeyi izlediği için konum 443 bloğuna eklenir.
+		if (!http && !redirects) || len(s.dir.find("return")) > 0 {
+			continue
 		}
 		if !hasAcme(s, m.Cfg.AcmeRoot) {
 			edits[s.file.path] = append(edits[s.file.path], ngxEdit{s.dir.BodyStart, s.dir.BodyStart, m.acmeLocation(bodyIndent(s.file.src, s.dir))})
