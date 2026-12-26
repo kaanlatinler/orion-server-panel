@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { IncomingMessage, request, RequestOptions } from 'node:http';
 import { AppError } from '../common/app-error';
 import { APP_CONFIG, AppConfig } from '../config/config';
-import type { AgentOps } from './agent.types';
+import type { AgentOps, BackupFileKind } from './agent.types';
 
 interface AgentResponse<T> {
   ok: boolean;
@@ -99,22 +99,40 @@ export class AgentClient {
     return parsed.data as AgentOps[K]['result'];
   }
 
-  /**
-   * Yedek dosyasını agent'tan akış olarak açar. Yol yalnızca tür ve kimlikten oluşur;
-   * agent tarafında da aynı doğrulama yapılır.
-   */
-  openBackup(kind: 'files' | 'database', id: string): Promise<IncomingMessage> {
+  /** Yedek dosyasını agent'tan akış olarak açar. Yol yalnızca tür ve kimlikten oluşur. */
+  openBackup(kind: BackupFileKind, id: string): Promise<IncomingMessage> {
     if (!/^c[a-z0-9]{20,32}$/.test(id)) return Promise.reject(new AppError('VALIDATION_ERROR', 'Geçersiz yedek kimliği.'));
+    return this.open(`/v1/backups/${kind}/${id}`);
+  }
+
+  /** Sunucudaki dosyayı (tek dosya) veya seçimi (ZIP) akış olarak açar. */
+  openRootDownload(paths: string[], range?: string): Promise<IncomingMessage> {
+    return this.open(`/v1/rootfs/download?${paths.map((p) => `path=${encodeURIComponent(p)}`).join('&')}`, range);
+  }
+
+  private open(path: string, range?: string): Promise<IncomingMessage> {
     return new Promise<IncomingMessage>((resolve, reject) => {
       const req = request(
-        { ...this.target, method: 'GET', path: `/v1/backups/${kind}/${id}`, headers: { authorization: `Bearer ${this.config.agent.token}` } },
+        { ...this.target, method: 'GET', path, headers: { authorization: `Bearer ${this.config.agent.token}`, ...(range ? { range } : {}) } },
         (res) => {
-          if (res.statusCode !== 200) {
-            res.resume();
-            reject(new AppError('NOT_FOUND', 'Yedek dosyası sunucuda bulunamadı.'));
+          if (res.statusCode === 200 || res.statusCode === 206) {
+            resolve(res);
             return;
           }
-          resolve(res);
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => {
+            if (chunks.length < 16) chunks.push(c);
+          });
+          res.on('error', () => reject(new AppError('AGENT_ERROR', 'Dosya okunamadı.')));
+          res.on('end', () => {
+            let message = 'Dosya sunucuda bulunamadı.';
+            try {
+              message = (JSON.parse(Buffer.concat(chunks).toString('utf8')) as AgentResponse<never>).error?.message ?? message;
+            } catch {
+              /* düz metin yanıt */
+            }
+            reject(new AppError(res.statusCode === 404 ? 'NOT_FOUND' : 'AGENT_ERROR', message));
+          });
         },
       );
       req.on('error', () => reject(new AppError('AGENT_UNAVAILABLE', 'Sunucu ajanına (Orion Agent) ulaşılamıyor.')));

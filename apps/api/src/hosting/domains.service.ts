@@ -5,7 +5,8 @@ import { AgentClient } from '../agent/agent.client';
 import { AppError } from '../common/app-error';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { normalizeHostname, resolveDocumentRoot } from './hostname';
+import { ExternalSitesService } from './external-sites.service';
+import { normalizeHostname, normalizeLabel, resolveDocumentRoot } from './hostname';
 import { displayHost, presentSiteBase } from './present';
 import { Actor, SitesService } from './sites.service';
 
@@ -24,6 +25,7 @@ export class DomainsService {
     private readonly sites: SitesService,
     private readonly settings: SettingsService,
     private readonly agent: AgentClient,
+    private readonly external: ExternalSitesService,
   ) {}
 
   async list() {
@@ -48,6 +50,14 @@ export class DomainsService {
     };
   }
 
+  /** Panel dışında kurulmuş bir alan adının altına yeni alt alan adı ekler; üst sitenin yapılandırmasına dokunulmaz. */
+  async createUnderExternal(input: { parent: string; label: string; documentRoot?: string }, actor: Actor) {
+    const parent = normalizeHostname(input.parent);
+    const known = (await this.external.list()).some((s) => s.domain === parent || s.hostname === parent);
+    if (!known) throw new AppError('NOT_FOUND', `${displayHost(parent)} sunucuda bulunamadı.`);
+    return this.create({ name: `${normalizeLabel(input.label)}.${parent}`, withWww: false, documentRoot: input.documentRoot }, actor);
+  }
+
   async create(input: CreateDomainInput, actor: Actor) {
     let name = normalizeHostname(input.name);
     let withWww = input.withWww;
@@ -67,6 +77,8 @@ export class DomainsService {
     if (parent) {
       throw new AppError('VALIDATION_ERROR', `${displayHost(name)}, ekli olan ${displayHost(parent.name)} alan adının alt alan adı. Alt Alan Adları bölümünden ekleyin.`);
     }
+
+    await this.external.assertFree(withWww ? [name, `www.${name}`] : [name]);
 
     const { defaultSiteRoot } = await this.settings.get('panel.general');
     const rootPath = posix.join(defaultSiteRoot, name);
@@ -102,6 +114,7 @@ export class DomainsService {
       if (input.withWww) {
         const conflict = await this.prisma.subdomain.findUnique({ where: { fqdn: `www.${site.hostname}` } });
         if (conflict) throw new AppError('CONFLICT', `www.${displayHost(site.hostname)} ayrı bir alt alan adı olarak ekli.`);
+        await this.external.assertFree([`www.${site.hostname}`]);
       }
       await this.sites.run(site, 'domain.update', actor, () => this.sites.apply(site, { serverNames }, { withWww: input.withWww }), { withWww: input.withWww });
     }

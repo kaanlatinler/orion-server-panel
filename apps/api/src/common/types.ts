@@ -7,6 +7,12 @@ export interface AuthContext {
   csrfToken: string;
 }
 
+/** İşlemi yapan oturum ve IP adresi (audit için). */
+export interface Actor {
+  auth: AuthContext;
+  ip: string;
+}
+
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {

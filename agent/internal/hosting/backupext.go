@@ -665,3 +665,25 @@ func (m *Manager) ExtractFound(ctx context.Context, p, to string) (ArchiveCheck,
 	}
 	return c, nil
 }
+
+// PathStat, bir yolun var olup olmadığını bildirir.
+type PathStat struct {
+	Exists bool   `json:"exists"`
+	Dir    bool   `json:"dir"`
+	Path   string `json:"path"`
+}
+
+func (m *Manager) StatPath(p string) (PathStat, error) {
+	clean, err := CleanAbs(p)
+	if err != nil {
+		return PathStat{}, err
+	}
+	st, err := os.Stat(clean)
+	if os.IsNotExist(err) {
+		return PathStat{Path: clean}, nil
+	}
+	if err != nil {
+		return PathStat{}, opErr("yol okunamadı: %v", err)
+	}
+	return PathStat{Exists: true, Dir: st.IsDir(), Path: clean}, nil
+}

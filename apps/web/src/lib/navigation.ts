@@ -1,5 +1,6 @@
 import {
   Activity,
+  FileCog,
   AppWindow,
   ArchiveRestore,
   Cog,
@@ -41,15 +42,16 @@ export const NAVIGATION: NavGroup[] = [
       { href: '/domains', label: 'Alan Adları', icon: Globe, description: 'Alan adı ekleyin, Nginx yapılandırmasını otomatik oluşturun.' },
       { href: '/subdomains', label: 'Alt Alan Adları', icon: Network, description: 'Mevcut alan adlarına alt alan adı ekleyin.' },
       { href: '/applications', label: 'Uygulamalar', icon: SquareStack, description: 'Node.js ve Python süreçlerini yönetin.' },
-      { href: '/ssl', label: 'SSL Sertifikaları', icon: ShieldCheck, description: "Let's Encrypt sertifikalarını oluşturun ve yenileyin." },
+      { href: '/ssl', label: 'SSL Sertifikaları', icon: ShieldCheck, description: 'Sunucudaki tüm sertifikaları görün, oluşturun ve yenileyin.' },
+      { href: '/nginx', label: 'Nginx', icon: FileCog, description: 'Nginx yapılandırma dosyaları ve değişiklik geçmişi.' },
     ],
   },
   {
     label: 'Araçlar',
     items: [
-      { href: '/files', label: 'Dosya Yöneticisi', icon: FolderOpen, description: 'Site dosyalarını tarayıcıdan yönetin.' },
-      { href: '/databases', label: 'Veritabanları', icon: Database, description: 'MySQL veritabanı ve kullanıcılarını yönetin.' },
-      { href: '/backups', label: 'Yedekler', icon: ArchiveRestore, description: 'Site ve veritabanı yedekleri oluşturun, geri yükleyin.' },
+      { href: '/files', label: 'Dosya Yöneticisi', icon: FolderOpen, description: 'Sunucudaki tüm dosyaları tarayıcıdan yönetin.' },
+      { href: '/databases', label: 'Veritabanları', icon: Database, description: 'MySQL, MariaDB ve PostgreSQL veritabanlarını yönetin.' },
+      { href: '/backups', label: 'Yedekler', icon: ArchiveRestore, description: 'Site, veritabanı ve yapılandırma yedekleri.' },
     ],
   },
   {

@@ -1,4 +1,22 @@
+import type { ExternalSite } from '@api-types/agent/agent.types';
 export type { MetricsSample, SystemInfo, DiskUsage, ProcessInfo, ServiceStatus } from '@api-types/agent/agent.types';
+export type {
+  ArchiveCheck,
+  CertItem,
+  ConfigChange,
+  ConfigPart,
+  ConfigSnapshot,
+  DbEngine,
+  DbEngineName,
+  FoundBackup,
+  FsEntry,
+  NginxContent,
+  NginxFile,
+  RootFile,
+  RootList,
+  RootResult,
+  TrashItem,
+} from '@api-types/agent/agent.types';
 
 export interface PublicUser {
   id: string;
@@ -311,21 +329,13 @@ export interface BackupSettings {
   scheduleHour: number;
   includeSites: boolean;
   includeDatabases: boolean;
+  includeExternal: boolean;
+  includeConfig: boolean;
 }
 
-/** Panel dışında kurulmuş site (salt okunur). */
-export interface ExternalSiteItem {
-  hostname: string;
-  aliases: string[];
-  configFile: string;
-  https: boolean;
-  kind: 'proxy' | 'static' | 'redirect';
-  upstream?: string;
-  root?: string;
-  port?: number;
-  service?: string;
-  certNames: string[];
-  certNotAfter?: string;
+/** Panel dışında kurulmuş site. */
+export interface ExternalSiteItem extends ExternalSite {
+  displayName: string;
   serviceState: string | null;
   certDaysLeft: number | null;
 }

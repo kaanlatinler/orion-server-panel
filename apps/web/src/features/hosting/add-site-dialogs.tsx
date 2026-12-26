@@ -11,6 +11,7 @@ import { FieldError, FieldHint, Label } from '@/components/ui/label';
 import { Checkbox, Select } from '@/components/ui/switch';
 import { api } from '@/lib/api';
 import type { DomainItem, SubdomainItem } from '@/lib/types';
+import { useExternalSites } from './external-sites';
 import { useDomains, useSiteAction } from './queries';
 import { docRootSchema } from './site-settings-card';
 
@@ -106,19 +107,29 @@ export function AddSubdomainDialog({
     if (!open) form.reset({ domainId: fixedDomain?.id ?? '', label: '', documentRoot: 'public_html' });
   }, [open, form, fixedDomain?.id]);
   const create = useSiteAction(
-    (v: z.infer<typeof subSchema>) => api<SubdomainItem>('/subdomains', { method: 'POST', body: v }),
+    (v: z.infer<typeof subSchema>) => {
+      const { domainId, ...rest } = v;
+      const body = domainId.startsWith('ext:') ? { ...rest, parent: domainId.slice(4) } : v;
+      return api<SubdomainItem | DomainItem>('/subdomains', { method: 'POST', body });
+    },
     (s) => `${s.hostname} oluşturuldu ve yayında.`,
   );
   const { errors } = form.formState;
   const domainId = form.watch('domainId');
   const label = form.watch('label');
-  const parent = fixedDomain?.hostname ?? domains.data?.find((d) => d.id === domainId)?.hostname;
-  const options = domains.data ?? [];
+  const parent = fixedDomain?.hostname ?? (domainId.startsWith('ext:') ? domainId.slice(4) : domains.data?.find((d) => d.id === domainId)?.hostname);
+  const external = useExternalSites();
+  const own = domains.data ?? [];
+  const options = [
+    ...own.map((d) => ({ id: d.id, displayName: d.displayName })),
+    // Panel dışında kurulmuş alan adlarının altına da eklenebilir; üst siteye dokunulmaz.
+    ...[...new Set((external.data ?? []).map((s) => s.domain))].filter((n) => n.includes('.') && !own.some((d) => d.hostname === n)).map((n) => ({ id: `ext:${n}`, displayName: `${n} (panel dışı)` })),
+  ];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <form noValidate onSubmit={form.handleSubmit((v) => create.mutate(v, { onSuccess: (s) => router.push(`/subdomains/${s.id}`) }))}>
+        <form noValidate onSubmit={form.handleSubmit((v) => create.mutate(v, { onSuccess: (s) => router.push('label' in s ? `/subdomains/${s.id}` : `/domains/${s.id}`) }))}>
           <DialogHeader>
             <DialogTitle>Alt alan adı ekle</DialogTitle>
             <DialogDescription>Ayrı site dizini ve ayrı Nginx yapılandırması oluşturulur.</DialogDescription>

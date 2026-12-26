@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage } from '@/lib/api';
 import { AddSubdomainDialog } from './add-site-dialogs';
+import { ExternalSites, useExternalSites } from './external-sites';
 import { useDomains, useSubdomains } from './queries';
 import { SubdomainTable } from './subdomain-table';
 
@@ -16,7 +17,8 @@ export function SubdomainsView() {
   const subs = useSubdomains();
   const domains = useDomains();
   const [adding, setAdding] = useState(false);
-  const noDomains = domains.data?.length === 0;
+  const external = useExternalSites();
+  const noDomains = domains.data?.length === 0 && !external.data?.length;
 
   return (
     <PageContainer>
@@ -36,7 +38,7 @@ export function SubdomainsView() {
         <Card>
           <EmptyState
             icon={Network}
-            title="Henüz alt alan adı yok"
+            title="Panelden eklenen alt alan adı yok"
             description={noDomains ? 'Alt alan adı oluşturmak için önce bir alan adı ekleyin.' : 'api, admin veya test gibi alt alan adları oluşturun.'}
             action={
               noDomains ? (
@@ -61,6 +63,7 @@ export function SubdomainsView() {
           <SubdomainTable items={subs.data} showDomain />
         </Card>
       )}
+      <ExternalSites only="subdomains" title="Sunucuda bulunan alt alan adları" />
       <AddSubdomainDialog open={adding} onOpenChange={setAdding} />
     </PageContainer>
   );

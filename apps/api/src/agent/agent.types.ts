@@ -208,6 +208,8 @@ export interface FsEntry {
   group: string;
   modTime: string;
   target?: string;
+  /** Sembolik bağlantı bir dizini gösteriyor */
+  targetDir?: boolean;
 }
 
 export interface FsList {
@@ -248,13 +250,19 @@ export interface FsParams {
 export interface DbInfo {
   name: string;
   sizeBytes: number;
+  /** -1: bilinmiyor */
   tables: number;
   protected: boolean;
+  charset: string;
+  collation: string;
+  owner?: string;
 }
 export interface DbUserInfo {
   user: string;
   host: string;
   protected: boolean;
+  superuser: boolean;
+  locked: boolean;
 }
 export interface DbGrantInfo {
   user: string;
@@ -262,26 +270,169 @@ export interface DbGrantInfo {
   database: string;
   privileges: string[];
 }
+export type DbEngineName = 'mysql' | 'postgres';
+export interface DbEngine {
+  engine: DbEngineName;
+  installed: boolean;
+  running: boolean;
+  service: string;
+  error?: string;
+}
 export interface DbOverview {
+  engine: DbEngineName;
+  flavor: string;
   version: string;
+  port: number;
+  socket: string;
+  listen: string;
   databases: DbInfo[];
   users: DbUserInfo[];
   grants: DbGrantInfo[];
 }
 
-/** Panel dışında (elle) kurulmuş Nginx sitesi — salt okunur. */
+/** Panel dışında (elle) kurulmuş Nginx sitesi. */
 export interface ExternalSite {
   hostname: string;
   aliases: string[];
+  /** Kayıtlı alan adı (ör. api.ornek.com.tr için ornek.com.tr) */
+  domain: string;
+  subdomain: boolean;
   configFile: string;
+  configPaths: string[];
+  enabled: boolean;
+  /** Panelin kendi adresi; değiştirilemez */
+  panel: boolean;
   https: boolean;
-  kind: 'proxy' | 'static' | 'redirect';
+  forceHttps: boolean;
+  kind: 'proxy' | 'static' | 'redirect' | 'php';
   upstream?: string;
   root?: string;
+  rootExists: boolean;
   port?: number;
   service?: string;
+  appDir?: string;
+  certPath?: string;
   certNames: string[];
   certNotAfter?: string;
+}
+
+export interface ConfigChange {
+  path: string;
+  sha256?: string;
+  backupId?: string;
+  changed: boolean;
+}
+export interface NginxFile {
+  path: string;
+  name: string;
+  group: string;
+  enabled: boolean;
+  owner: 'external' | 'orion' | 'panel';
+  editable: boolean;
+  removable: boolean;
+  hostnames: string[];
+  size: number;
+  modTime: string;
+  error?: string;
+}
+export interface NginxContent extends NginxFile {
+  content: string;
+  sha256: string;
+}
+export interface ConfigSnapshot {
+  id: string;
+  path: string;
+  reason: string;
+  size: number;
+  sha256: string;
+  time: string;
+}
+export interface CertItem {
+  name: string;
+  path: string;
+  source: string;
+  names: string[];
+  issuer: string;
+  notBefore: string;
+  notAfter: string;
+  staging: boolean;
+  renewable: boolean;
+  usedBy: string[];
+  panel: boolean;
+  error?: string;
+}
+
+// ---------------------------------------------------------------- sunucu geneli dosya yöneticisi
+export interface RootList {
+  path: string;
+  realPath: string;
+  entries: FsEntry[];
+  total: number;
+  hiddenCount: number;
+  offset: number;
+  self: FsEntry;
+  writable: boolean;
+  reason?: string;
+  freeBytes: number;
+}
+export interface RootFile {
+  path: string;
+  realPath: string;
+  size: number;
+  offset: number;
+  length: number;
+  binary: boolean;
+  content: string;
+  sha256?: string;
+  mode: string;
+  octal: string;
+  owner: string;
+  group: string;
+  modTime: string;
+  editable: boolean;
+  reason?: string;
+}
+export interface RootResult {
+  ok: boolean;
+  count: number;
+  bytes?: number;
+  path?: string;
+  sha256?: string;
+  backupId?: string;
+}
+export interface TrashItem {
+  id: string;
+  path: string;
+  type: string;
+  size: number;
+  deletedAt: string;
+}
+
+// ---------------------------------------------------------------- yedekler
+export interface ArchiveCheck {
+  ok: boolean;
+  type: 'archive' | 'database';
+  engine?: DbEngineName;
+  entries: number;
+  bytes: number;
+  sample: string[];
+  freeBytes: number;
+  error?: string;
+}
+export interface FoundBackup {
+  path: string;
+  name: string;
+  type: 'archive' | 'database';
+  size: number;
+  modTime: string;
+  owner: string;
+  supported: boolean;
+}
+export interface ConfigPart {
+  name: string;
+  label: string;
+  present: boolean;
+  restorable: boolean;
 }
 
 export interface AgentOps {
@@ -297,10 +448,21 @@ export interface AgentOps {
   'system.reboot': { params: { delaySeconds: number }; result: { scheduledAt: string } };
   'service.list': { params: Record<string, never>; result: ServiceStatus[] };
   'backup.files.create': { params: { id: string; name: string; rootPath: string }; result: BackupInfo };
-  'backup.database.create': { params: { id: string; database: string }; result: BackupInfo };
+  'backup.database.create': { params: { id: string; engine: DbEngineName; database: string }; result: BackupInfo };
   'backup.files.restore': { params: { id: string; name: string; rootPath: string; sha256: string }; result: { ok: boolean } };
-  'backup.database.restore': { params: { id: string; database: string; sha256: string }; result: { ok: boolean } };
-  'backup.delete': { params: { id: string; kind: 'files' | 'database' }; result: { ok: boolean } };
+  'backup.database.restore': { params: { id: string; engine: DbEngineName; database: string; sha256: string }; result: { ok: boolean } };
+  'backup.delete': { params: { id: string; kind: BackupFileKind }; result: { ok: boolean } };
+  'path.stat': { params: { path: string }; result: { exists: boolean; dir: boolean; path: string } };
+  'backup.path.create': { params: { id: string; path: string }; result: BackupInfo };
+  'backup.path.restore': { params: { id: string; path: string; sha256: string }; result: { ok: boolean } };
+  'backup.config.parts': { params: Record<string, never>; result: ConfigPart[] };
+  'backup.config.create': { params: { id: string }; result: BackupInfo };
+  'backup.config.restore': { params: { id: string; sha256: string; part: string }; result: { ok: boolean } };
+  'backup.inspect': { params: { id: string; kind: BackupFileKind; sha256: string }; result: ArchiveCheck };
+  'backup.found.list': { params: Record<string, never>; result: FoundBackup[] };
+  'backup.found.inspect': { params: { path: string }; result: ArchiveCheck };
+  'backup.found.restore': { params: { path: string; engine: DbEngineName; database: string }; result: { ok: boolean; bytes: number } };
+  'backup.found.extract': { params: { path: string; to: string }; result: ArchiveCheck };
   'service.action': { params: { name: string; action: ServiceAction }; result: { service: ServiceStatus; message?: string } };
   'service.logs': { params: JournalQuery & { name: string }; result: JournalResult };
   'app.journal': { params: JournalQuery & { host: string }; result: JournalResult };
@@ -309,6 +471,43 @@ export interface AgentOps {
     result: SiteLogResult;
   };
   'site.external.list': { params: Record<string, never>; result: ExternalSite[] };
+  'site.external.update': { params: { hostname: string; root?: string; aliases?: string[] }; result: ConfigChange };
+  'site.external.remove': { params: { hostname: string }; result: ConfigChange };
+  'site.external.ssl.precheck': { params: { hostname: string; expectedIps: string[] }; result: PrecheckResult[] };
+  'site.external.ssl.issue': { params: { hostname: string; email: string; staging: boolean; forceHttps: boolean }; result: CertItem };
+  'nginx.files': { params: Record<string, never>; result: NginxFile[] };
+  'nginx.read': { params: { path: string }; result: NginxContent };
+  'nginx.write': { params: { path: string; content: string; sha256: string }; result: ConfigChange };
+  'nginx.create': { params: { name: string; content: string; enable: boolean }; result: ConfigChange };
+  'nginx.enable': { params: { path: string; enabled: boolean }; result: ConfigChange };
+  'nginx.remove': { params: { path: string }; result: ConfigChange };
+  'config.snapshots': { params: { path: string; limit: number }; result: ConfigSnapshot[] };
+  'config.snapshot.read': { params: { id: string }; result: ConfigSnapshot & { content: string } };
+  'config.snapshot.restore': { params: { id: string }; result: ConfigChange };
+  'cert.list': { params: Record<string, never>; result: CertItem[] };
+  'cert.renew': { params: { name: string; force: boolean }; result: CertItem };
+  'cert.delete': { params: { name: string }; result: { ok: boolean } };
+  'cert.attach': { params: { hostname: string; name: string; forceHttps: boolean }; result: ConfigChange };
+  'rootfs.list': {
+    params: { path: string; offset: number; limit: number; query: string; sort: string; desc: boolean; hidden: boolean };
+    result: RootList;
+  };
+  'rootfs.find': { params: { path: string; query: string }; result: { entries: FsEntry[]; truncated: boolean } };
+  'rootfs.read': { params: { path: string; offset: number; limit: number }; result: RootFile };
+  'rootfs.write': { params: { path: string; content: string; sha256: string; create: boolean }; result: RootResult };
+  'rootfs.mkdir': { params: { path: string }; result: RootResult };
+  'rootfs.delete': { params: RootOp; result: RootResult };
+  'rootfs.move': { params: RootOp; result: RootResult };
+  'rootfs.copy': { params: RootOp; result: RootResult };
+  'rootfs.chmod': { params: RootOp; result: RootResult };
+  'rootfs.chown': { params: RootOp; result: RootResult };
+  'rootfs.zip': { params: RootOp; result: RootResult };
+  'rootfs.unzip': { params: { path: string; to: string }; result: RootResult };
+  'rootfs.upload': { params: { source: string; dir: string; name: string; overwrite: boolean }; result: RootResult };
+  'rootfs.accounts': { params: Record<string, never>; result: { users: string[]; groups: string[] } };
+  'trash.list': { params: Record<string, never>; result: TrashItem[] };
+  'trash.restore': { params: { id: string }; result: RootResult };
+  'trash.purge': { params: { ids: string[] }; result: RootResult };
   'site.apply': { params: SiteSpec; result: { configPath: string; changed: boolean } };
   'site.remove': { params: { name: string; rootPath: string; archiveFiles: boolean }; result: { archivedTo?: string } };
   'ssl.info': { params: { name: string }; result: CertInfo };
@@ -343,16 +542,30 @@ export interface AgentOps {
   'fs.zip': { params: FsParams; result: FsResult };
   'fs.unzip': { params: FsParams; result: FsResult };
   'fs.download': { params: FsParams; result: { file: string; name: string; kind: 'file' | 'zip'; size: number } };
-  'db.list': { params: Record<string, never>; result: DbOverview };
-  'db.create': { params: { name: string; charset?: string; collation?: string }; result: { ok: boolean } };
-  'db.drop': { params: { name: string }; result: { ok: boolean } };
-  'db.user.create': { params: { user: string; host: string; password: string }; result: { ok: boolean } };
-  'db.user.drop': { params: { user: string; host: string }; result: { ok: boolean } };
-  'db.user.password': { params: { user: string; host: string; password: string }; result: { ok: boolean } };
-  'db.grant': { params: { user: string; host: string; database: string; level: 'ALL' | 'READ' }; result: { ok: boolean } };
-  'db.revoke': { params: { user: string; host: string; database: string }; result: { ok: boolean } };
-  'db.export': { params: { name: string }; result: { file: string; size: number; name: string } };
-  'db.import': { params: { name: string; source: string }; result: { ok: boolean; bytes: number } };
+  'db.engines': { params: Record<string, never>; result: DbEngine[] };
+  'db.list': { params: { engine: DbEngineName }; result: DbOverview };
+  'db.create': { params: { engine: DbEngineName; name: string; charset?: string; collation?: string; owner?: string }; result: { ok: boolean } };
+  'db.alter': { params: { engine: DbEngineName; name: string; charset?: string; collation?: string; owner?: string; newName?: string }; result: { ok: boolean } };
+  'db.drop': { params: { engine: DbEngineName; name: string }; result: { ok: boolean } };
+  'db.user.create': { params: { engine: DbEngineName; user: string; host: string; password: string }; result: { ok: boolean } };
+  'db.user.drop': { params: { engine: DbEngineName; user: string; host: string }; result: { ok: boolean } };
+  'db.user.password': { params: { engine: DbEngineName; user: string; host: string; password: string }; result: { ok: boolean } };
+  'db.grant': { params: { engine: DbEngineName; user: string; host: string; database: string; level: 'ALL' | 'READ' }; result: { ok: boolean } };
+  'db.revoke': { params: { engine: DbEngineName; user: string; host: string; database: string }; result: { ok: boolean } };
+  'db.export': { params: { engine: DbEngineName; name: string }; result: { file: string; size: number; name: string } };
+  'db.import': { params: { engine: DbEngineName; name: string; source: string }; result: { ok: boolean; bytes: number } };
+}
+
+export type BackupFileKind = 'files' | 'database' | 'config';
+export interface RootOp {
+  paths: string[];
+  to?: string;
+  overwrite?: boolean;
+  permanent?: boolean;
+  mode?: string;
+  owner?: string;
+  group?: string;
+  recursive?: boolean;
 }
 
 export type ServiceAction = 'start' | 'stop' | 'restart' | 'reload';

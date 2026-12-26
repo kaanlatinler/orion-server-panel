@@ -101,6 +101,7 @@ func RegisterBackups(r *Registry, m *hosting.Manager) {
 	regL(r, "backup.path.restore", func(ctx context.Context, p backupPathParams) (okResult, error) {
 		return okResult{OK: true}, m.RestorePathDir(ctx, p.ID, p.SHA256, p.Path)
 	})
+	regL(r, "path.stat", func(_ context.Context, p pathParams) (hosting.PathStat, error) { return m.StatPath(p.Path) })
 	regL(r, "backup.config.parts", func(context.Context, Empty) ([]hosting.ConfigPart, error) { return m.ConfigParts(), nil })
 	regL(r, "backup.config.create", func(ctx context.Context, p backupConfigParams) (hosting.BackupInfo, error) {
 		return m.BackupConfig(ctx, p.ID)

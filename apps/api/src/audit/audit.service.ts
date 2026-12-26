@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AuditStatus, Prisma } from '@prisma/client';
+import type { Actor } from '../common/types';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface AuditEntry {
@@ -36,6 +37,19 @@ export class AuditService {
       });
     } catch (err) {
       this.logger.error(`Audit kaydı yazılamadı: ${entry.action}`, (err as Error).stack);
+    }
+  }
+
+  /** İşlemi yürütür; sonucu (başarı veya hata) audit günlüğüne yazar. */
+  async run<T>(action: string, target: string, actor: Actor, fn: () => Promise<T>, metadata?: Record<string, unknown>): Promise<T> {
+    const base = { action, target, userId: actor.auth.userId, username: actor.auth.username, ip: actor.ip, metadata: metadata as Prisma.InputJsonValue };
+    try {
+      const r = await fn();
+      await this.record({ ...base, status: AuditStatus.SUCCESS });
+      return r;
+    } catch (err) {
+      await this.record({ ...base, status: AuditStatus.FAILURE, message: (err as Error).message });
+      throw err;
     }
   }
 

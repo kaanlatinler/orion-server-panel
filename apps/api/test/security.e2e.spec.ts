@@ -90,6 +90,19 @@ describeDb('Güvenlik testleri (e2e)', () => {
     '/backups/targets',
     '/audit-logs',
     '/settings',
+    '/auth/reauth',
+    '/hosting/external-sites',
+    '/server-config/nginx',
+    '/server-config/nginx/file?path=/etc/nginx/nginx.conf',
+    '/server-config/snapshots',
+    '/certificates',
+    '/fs/list?path=/',
+    '/fs/read?path=/etc/hostname',
+    '/fs/find?path=/etc&query=ssh',
+    '/fs/download?path=/etc/hostname',
+    '/fs/trash',
+    '/databases/engines',
+    '/backups/found',
   ];
 
   it.each(protectedGets)('oturumsuz GET %s isteğini 401 ile reddeder', async (path) => {
@@ -107,6 +120,10 @@ describeDb('Güvenlik testleri (e2e)', () => {
     ['post', '/system/services/nginx/restart', undefined],
     ['post', '/files/domain/cxxxxxxxxxxxxxxxxxxxxxxx/delete', { paths: ['a'] }],
     ['put', '/settings/backup', { retention: 3 }],
+    ['post', '/fs/delete', { paths: ['/tmp/x'] }],
+    ['post', '/server-config/nginx/delete', { path: '/etc/nginx/sites-available/x' }],
+    ['post', '/certificates/delete', { name: 'x.com' }],
+    ['delete', '/hosting/external-sites/x.com', undefined],
   ];
 
   it.each(mutations)('CSRF token olmadan %s %s isteğini reddeder', async (method, path, body) => {
@@ -125,6 +142,46 @@ describeDb('Güvenlik testleri (e2e)', () => {
     expect(res.status).toBe(400);
     expect(agentOps()).not.toContain('fs.read');
     expect(agentOps()).not.toContain('fs.rename');
+  });
+
+  it('sunucu geneli dosya yöneticisinde göreli ve geçersiz yolları reddeder', async () => {
+    await login();
+    await prisma.session.updateMany({ where: { user: { username } }, data: { reauthAt: new Date() } });
+    for (const path of ['etc/passwd', '../etc/passwd', '/var/www/../../etc/shadow', '/tmp/x\u0000y', '']) {
+      expect((await authed('get', `/fs/read?path=${encodeURIComponent(path)}`)).status).toBe(400);
+      expect((await authed('post', '/fs/delete', { paths: [path] })).status).toBe(400);
+      expect((await authed('post', '/fs/move', { paths: ['/tmp/a'], to: path })).status).toBe(400);
+    }
+    expect((await authed('post', '/fs/chmod', { paths: ['/tmp/a'], mode: '777;id' })).status).toBe(400);
+    expect((await authed('post', '/fs/chown', { paths: ['/tmp/a'], owner: 'root;id' })).status).toBe(400);
+    expect((await authed('post', '/server-config/nginx', { name: '../../cron.d/x', content: 'x', enable: false })).status).toBe(400);
+    expect((await authed('post', '/server-config/nginx/enable', { path: '/etc/nginx/../cron.d/x', enabled: true })).status).toBe(400);
+    expect((await authed('post', '/certificates/delete', { name: '../../etc' })).status).toBe(400);
+    expect(agent.call).not.toHaveBeenCalled();
+  });
+
+  it('root yetkili işlemler yeniden doğrulama ister ve agent\'a ulaşmaz', async () => {
+    await login();
+    await prisma.session.updateMany({ where: { user: { username } }, data: { reauthAt: new Date(Date.now() - 3_600_000) } });
+    const list: Array<['get' | 'post' | 'put' | 'delete', string, unknown?]> = [
+      ['get', '/auth/reauth'],
+      ['get', '/fs/download?path=/etc/hostname'],
+      ['post', '/fs/write', { path: '/tmp/a', content: 'x', create: true }],
+      ['post', '/fs/delete', { paths: ['/tmp/a'] }],
+      ['post', '/fs/chmod', { paths: ['/tmp/a'], mode: '644' }],
+      ['post', '/fs/chown', { paths: ['/tmp/a'], owner: 'root' }],
+      ['put', '/server-config/nginx/file', { path: '/etc/nginx/nginx.conf', content: 'x', sha256: 'a'.repeat(64) }],
+      ['delete', '/hosting/external-sites/x.com'],
+      ['delete', '/databases/x?engine=mysql'],
+      ['post', '/databases/users/password', { username: 'x', password: 'abcdefgh1' }],
+      ['post', '/backups/found/extract', { path: '/root/a.tar.gz', to: '/root/b' }],
+      ['post', '/certificates/renew', { name: 'x.com' }],
+    ];
+    for (const [m, p, b] of list) {
+      const res = await authed(m, p, b);
+      expect(`${p} ${res.status} ${res.body.error?.code}`).toBe(`${p} 403 REAUTH_REQUIRED`);
+    }
+    expect(agent.call).not.toHaveBeenCalled();
   });
 
   it('servis adında ve işleminde kabuk karakterlerini reddeder', async () => {

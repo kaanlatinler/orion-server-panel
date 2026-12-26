@@ -37,6 +37,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '../hosting/format';
 import { formatBytes } from '../websites/labels';
 import { EditorDialog } from './editor-dialog';
+import { ServerFiles } from './server-files';
 import { downloadUrl, filesBase, type FileSite, type FsEntry, useDir, useFileSites, useFsAction } from './queries';
 
 const join = (dir: string, name: string) => (dir === '' || dir === '.' ? name : `${dir}/${name}`);
@@ -44,7 +45,47 @@ const parent = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) 
 const isZip = (n: string) => /\.zip$/i.test(n);
 const NAME_OK = (v: string) => !!v.trim() && !/[/\\\x00-\x1f\x7f]/.test(v) && v !== '.' && v !== '..';
 
+/** İki görünüm: sunucunun tamamı ("/" dahil) ve yalnızca tek bir sitenin dizini (site kullanıcısıyla). */
 export function FileManager() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const view = params.get('view') === 'site' || params.has('site') ? 'site' : 'server';
+  return (
+    <PageContainer className="space-y-4">
+      <PageHeader
+        title="Dosya Yöneticisi"
+        description={
+          view === 'server'
+            ? 'Sunucunun tüm dosya sistemi. İşlemler root yetkisiyle yapılır; panelin kendisi ve kritik sistem dosyaları korunur.'
+            : 'Yalnızca seçilen sitenin dizini. İşlemler site kullanıcısıyla yapılır.'
+        }
+        actions={
+          <div className="flex w-fit rounded-md border p-0.5 text-xs">
+            {(
+              [
+                ['server', 'Tüm sunucu'],
+                ['site', 'Site bazında'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => router.push(k === 'site' ? `${pathname}?view=site` : pathname, { scroll: false })}
+                className={`rounded px-2.5 py-1 transition-colors ${view === k ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        }
+      />
+      {view === 'server' ? <ServerFiles /> : <SiteFiles />}
+    </PageContainer>
+  );
+}
+
+function SiteFiles() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -63,45 +104,39 @@ export function FileManager() {
   }, [siteKey, sites.data]);
 
   const navigate = (s: FileSite, p: string) => {
-    const qs = new URLSearchParams({ site: `${s.kind}:${s.id}` });
+    const qs = new URLSearchParams({ view: 'site', site: `${s.kind}:${s.id}` });
     if (p) qs.set('path', p);
     router.push(`${pathname}?${qs.toString()}`, { scroll: false });
   };
 
   return (
-    <PageContainer className="space-y-4">
-      <PageHeader
-        title="Dosya Yöneticisi"
-        description="Site dosyalarını tarayıcıdan yönetin. İşlemler site kullanıcısıyla yapılır ve yalnızca sitenin kendi dizinine erişilebilir."
-        actions={
-          sites.data && sites.data.length > 0 ? (
-            <Select
-              className="w-72"
-              aria-label="Site"
-              value={siteKey}
-              onChange={(e) => {
-                const s = sites.data.find((x) => `${x.kind}:${x.id}` === e.target.value);
-                if (s) navigate(s, s.documentRoot.slice(s.rootPath.length + 1));
-              }}
-            >
-              {sites.data.map((s) => (
-                <option key={`${s.kind}:${s.id}`} value={`${s.kind}:${s.id}`}>
-                  {s.displayName}
-                </option>
-              ))}
-            </Select>
-          ) : null
-        }
-      />
+    <div className="space-y-4">
+      {!!sites.data?.length && (
+        <Select
+          className="w-72"
+          aria-label="Site"
+          value={siteKey}
+          onChange={(e) => {
+            const s = sites.data.find((x) => `${x.kind}:${x.id}` === e.target.value);
+            if (s) navigate(s, s.documentRoot.slice(s.rootPath.length + 1));
+          }}
+        >
+          {sites.data.map((s) => (
+            <option key={`${s.kind}:${s.id}`} value={`${s.kind}:${s.id}`}>
+              {s.displayName}
+            </option>
+          ))}
+        </Select>
+      )}
       {sites.isError && <ErrorState message={errorMessage(sites.error)} onRetry={() => void sites.refetch()} />}
       {sites.isPending && <Skeleton className="h-96 w-full" />}
       {sites.data?.length === 0 && (
         <Card>
-          <EmptyState icon={FolderOpen} title="Henüz site yok" description="Dosya yöneticisini kullanmak için önce bir alan adı ekleyin." />
+          <EmptyState icon={FolderOpen} title="Panelden eklenen site yok" description="Sunucudaki tüm dosyalar için “Tüm sunucu” görünümünü kullanın." />
         </Card>
       )}
       {site && <Browser key={siteKey} site={site} dir={dir} onNavigate={(p) => navigate(site, p)} />}
-    </PageContainer>
+    </div>
   );
 }
 

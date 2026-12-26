@@ -4,7 +4,6 @@ import { ClientIp, CurrentAuth, RequireReauth } from '../common/decorators';
 import type { AuthContext } from '../common/types';
 import { parseBody } from '../common/zod';
 import { DomainsService } from './domains.service';
-import { ExternalSitesService } from './external-sites.service';
 import { ServerAddressService } from './server-address.service';
 import { SiteKind, SitesService } from './sites.service';
 import { SslService } from './ssl.service';
@@ -21,31 +20,26 @@ const updateDomainSchema = z
   .object({ documentRoot: docRoot.optional(), forceHttps: z.boolean().optional(), hsts: z.boolean().optional(), withWww: z.boolean().optional() })
   .strict();
 const updateSubSchema = updateDomainSchema.omit({ withWww: true });
-const createSubSchema = z.object({
-  domainId: idSchema,
-  label: z.string().trim().min(1, 'Alt alan adı gerekli.').max(63),
-  documentRoot: docRoot.optional(),
-});
+const createSubSchema = z
+  .object({
+    domainId: idSchema.optional(),
+    /** Üst alan adı panel dışında kurulmuşsa adı (domainId yerine). */
+    parent: z.string().trim().min(1).max(253).optional(),
+    label: z.string().trim().min(1, 'Alt alan adı gerekli.').max(63),
+    documentRoot: docRoot.optional(),
+  })
+  .refine((v) => !!v.domainId !== !!v.parent, { message: 'Üst alan adını seçin.', path: ['domainId'] });
 const deleteSchema = z.object({ archiveFiles: z.boolean().default(true) }).default({});
 const kindSchema = z.enum(['domain', 'subdomain']);
 const autoRenewSchema = z.object({ autoRenew: z.boolean() });
 
 @Controller('hosting')
 export class HostingController {
-  constructor(
-    private readonly addresses: ServerAddressService,
-    private readonly external: ExternalSitesService,
-  ) {}
+  constructor(private readonly addresses: ServerAddressService) {}
 
   @Get('addresses')
   addressesInfo() {
     return this.addresses.get();
-  }
-
-  /** Panel dışında kurulmuş, panelin yönetmediği siteler (salt okunur). */
-  @Get('external-sites')
-  async externalSites() {
-    return { items: await this.external.list() };
   }
 }
 
@@ -119,6 +113,7 @@ export class DomainsController {
 export class SubdomainsController {
   constructor(
     private readonly subs: SubdomainsService,
+    private readonly domains: DomainsService,
     private readonly sites: SitesService,
   ) {}
 
@@ -129,7 +124,8 @@ export class SubdomainsController {
 
   @Post()
   create(@CurrentAuth() auth: AuthContext, @ClientIp() ip: string, @Body() body: unknown) {
-    return this.subs.create(parseBody(createSubSchema, body), { auth, ip });
+    const { domainId, parent, ...rest } = parseBody(createSubSchema, body);
+    return domainId ? this.subs.create({ domainId, ...rest }, { auth, ip }) : this.domains.createUnderExternal({ parent: parent!, ...rest }, { auth, ip });
   }
 
   @Get(':id')

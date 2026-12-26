@@ -5,6 +5,7 @@ import { AgentClient } from '../agent/agent.client';
 import { AppError } from '../common/app-error';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { ExternalSitesService } from './external-sites.service';
 import { normalizeLabel, resolveDocumentRoot } from './hostname';
 import { displayHost, presentSiteBase } from './present';
 import { Actor, SitesService } from './sites.service';
@@ -18,6 +19,7 @@ export class SubdomainsService {
     private readonly sites: SitesService,
     private readonly settings: SettingsService,
     private readonly agent: AgentClient,
+    private readonly external: ExternalSitesService,
   ) {}
 
   async list(domainId?: string) {
@@ -46,6 +48,8 @@ export class SubdomainsService {
     }
     const [sub, dom] = await Promise.all([this.prisma.subdomain.findUnique({ where: { fqdn } }), this.prisma.domain.findUnique({ where: { name: fqdn } })]);
     if (sub || dom) throw new AppError('CONFLICT', `${displayHost(fqdn)} zaten ekli.`);
+
+    await this.external.assertFree([fqdn]);
 
     const { defaultSiteRoot } = await this.settings.get('panel.general');
     const rootPath = posix.join(defaultSiteRoot, fqdn);

@@ -10,6 +10,7 @@ import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api, errorMessage } from '@/lib/api';
 import type { SslListItem } from '@/lib/types';
 import { SiteStatusBadge, SslBadge, daysLeft } from './badges';
+import { Certificates } from './certificates';
 import { Notice } from './dns-card';
 import { formatDate } from './format';
 import { sitePath, useSiteAction, useSslList } from './queries';
@@ -55,7 +56,7 @@ export function SslView() {
             <Card>
               <EmptyState
                 icon={ShieldCheck}
-                title="Henüz site yok"
+                title="Panelden eklenen site yok"
                 description="SSL sertifikası oluşturmak için önce bir alan adı ekleyin."
                 action={
                   <Button asChild>
@@ -95,6 +96,7 @@ export function SslView() {
           )}
         </div>
       )}
+      <Certificates />
     </PageContainer>
   );
 }

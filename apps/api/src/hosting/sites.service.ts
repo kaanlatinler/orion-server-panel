@@ -4,7 +4,7 @@ import { AgentClient } from '../agent/agent.client';
 import type { PrecheckResult, SiteSpec } from '../agent/agent.types';
 import { AuditService } from '../audit/audit.service';
 import { AppError } from '../common/app-error';
-import type { AuthContext } from '../common/types';
+import type { Actor } from '../common/types';
 import { PrismaService } from '../prisma/prisma.service';
 import { relativeDocumentRoot, resolveDocumentRoot } from './hostname';
 import { KeyedLock } from './keyed-lock';
@@ -38,10 +38,7 @@ export interface SitePatch {
   serverNames?: string[];
 }
 
-export interface Actor {
-  auth: AuthContext;
-  ip: string;
-}
+export type { Actor };
 
 export interface DnsRecord {
   type: 'A' | 'AAAA';

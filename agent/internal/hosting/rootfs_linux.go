@@ -238,6 +238,10 @@ func (m *Manager) RootList(q RootListRequest) (RootList, error) {
 		e := entryOf(items[i].name, items[i].info)
 		if e.Type == "symlink" {
 			e.Target, _ = readlinkAt(d, items[i].name)
+			var st unix.Stat_t
+			if unix.Fstatat(int(d.Fd()), items[i].name, &st, 0) == nil {
+				e.TargetDir = st.Mode&unix.S_IFMT == unix.S_IFDIR
+			}
 		}
 		out.Entries = append(out.Entries, e)
 	}

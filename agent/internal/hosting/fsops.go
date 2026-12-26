@@ -45,6 +45,8 @@ type FSEntry struct {
 	Group   string    `json:"group"`
 	ModTime time.Time `json:"modTime"`
 	Target  string    `json:"target,omitempty"`
+	// TargetDir: sembolik bağlantı bir dizini gösteriyor.
+	TargetDir bool `json:"targetDir,omitempty"`
 }
 
 // FSList, dizin listeleme sonucudur.

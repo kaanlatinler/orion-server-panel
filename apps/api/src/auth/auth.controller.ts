@@ -5,7 +5,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { AppError } from '../common/app-error';
-import { ClientIp, CurrentAuth, Public } from '../common/decorators';
+import { ClientIp, CurrentAuth, Public, RequireReauth } from '../common/decorators';
 import type { AuthContext } from '../common/types';
 import { parseBody } from '../common/zod';
 import { APP_CONFIG, AppConfig } from '../config/config';
@@ -64,6 +64,13 @@ export class AuthController {
       session: { id: auth.sessionId, reauthValid: this.sessions.isReauthValid(auth.reauthAt) },
       csrfToken: auth.csrfToken,
     };
+  }
+
+  /** Parola doğrulaması geçerliyse 200 döner; indirme ve yükleme öncesinde arayüz tarafından çağrılır. */
+  @RequireReauth()
+  @Get('reauth')
+  reauthCheck() {
+    return { ok: true };
   }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })

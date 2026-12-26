@@ -13,7 +13,7 @@ async function bootstrap(): Promise<void> {
     bufferLogs: false,
     bodyParser: true,
   });
-  app.useBodyParser('json', { limit: '1mb' });
+  app.useBodyParser('json', { limit: '5mb' });
   const config = app.get<AppConfig>(APP_CONFIG);
   configureApp(app, config);
   app.enableShutdownHooks();

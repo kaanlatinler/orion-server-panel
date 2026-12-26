@@ -1,12 +1,13 @@
 'use client';
 import { Download, FileWarning, Save } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, errorMessage } from '@/lib/api';
 import { formatBytes } from '../websites/labels';
+import { CodeArea } from './code-area';
 import { downloadUrl, filesBase, type FileSite, useFile, useFsAction } from './queries';
 
 /** Metin dosyaları için dahili düzenleyici. Ctrl/Cmd+S kaydeder, Tab girinti ekler. */
@@ -15,9 +16,6 @@ export function EditorDialog({ site, path, onClose }: { site: FileSite; path: st
   const [text, setText] = useState('');
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
-  const [cursor, setCursor] = useState({ line: 1, col: 1 });
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const gutter = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (q.data && loadedFor !== q.data.path + q.data.modTime) {
@@ -40,29 +38,7 @@ export function EditorDialog({ site, path, onClose }: { site: FileSite; path: st
     const content = text;
     save.mutate(content, { onSuccess: () => void q.refetch() });
   };
-  const lines = useMemo(() => text.split('\n').length, [text]);
   const close = () => (dirty ? setConfirmClose(true) : onClose());
-
-  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      doSave();
-    } else if (e.key === 'Tab' && !e.shiftKey) {
-      e.preventDefault();
-      const el = e.currentTarget;
-      const { selectionStart: s, selectionEnd: en } = el;
-      const next = text.slice(0, s) + '  ' + text.slice(en);
-      setText(next);
-      requestAnimationFrame(() => el.setSelectionRange(s + 2, s + 2));
-    }
-  };
-  const updateCursor = () => {
-    const el = ref.current;
-    if (!el) return;
-    const before = el.value.slice(0, el.selectionStart);
-    const line = before.split('\n').length;
-    setCursor({ line, col: el.selectionStart - before.lastIndexOf('\n') });
-  };
 
   const f = q.data;
   return (
@@ -106,40 +82,9 @@ export function EditorDialog({ site, path, onClose }: { site: FileSite; path: st
               </Button>
             </div>
           ) : (
-            <div className="flex h-full overflow-hidden bg-surface-2">
-              <div ref={gutter} aria-hidden className="select-none overflow-hidden border-r px-2 py-3 text-right font-mono text-xs leading-5 text-muted-foreground/70">
-                {Array.from({ length: lines }, (_, i) => (
-                  <div key={i}>{i + 1}</div>
-                ))}
-              </div>
-              <textarea
-                ref={ref}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={onKeyDown}
-                onKeyUp={updateCursor}
-                onClick={updateCursor}
-                onScroll={(e) => gutter.current && (gutter.current.scrollTop = e.currentTarget.scrollTop)}
-                spellCheck={false}
-                autoCapitalize="off"
-                autoCorrect="off"
-                wrap="off"
-                aria-label="Dosya içeriği"
-                className="h-full flex-1 resize-none bg-transparent px-3 py-3 font-mono text-xs leading-5 outline-none"
-              />
-            </div>
+            <CodeArea value={text} onChange={setText} onSave={doSave} />
           )}
         </div>
-        {f && !f.binary && !f.tooBig && (
-          <div className="flex justify-between border-t px-4 py-1.5 text-[11px] text-muted-foreground">
-            <span>
-              Satır {cursor.line}, Sütun {cursor.col}
-            </span>
-            <span>
-              {lines} satır · UTF-8 · {text.includes('\r\n') ? 'CRLF' : 'LF'}
-            </span>
-          </div>
-        )}
       </DialogContent>
       <ConfirmDialog
         open={confirmClose}

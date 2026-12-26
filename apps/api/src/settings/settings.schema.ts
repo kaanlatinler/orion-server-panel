@@ -40,6 +40,10 @@ export const settingSchemas = {
       scheduleHour: z.number().int().min(0).max(23).default(3),
       includeSites: z.boolean().default(true),
       includeDatabases: z.boolean().default(true),
+      /** Panel dışında kurulmuş siteler. */
+      includeExternal: z.boolean().default(true),
+      /** Nginx, SSL, PHP vb. sunucu yapılandırması. */
+      includeConfig: z.boolean().default(true),
     })
     .strict()
     .default({}),

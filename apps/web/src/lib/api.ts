@@ -101,3 +101,14 @@ export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   return 'Beklenmeyen bir hata oluştu.';
 }
+
+/** İndirme/yükleme gibi api() dışındaki istekler öncesinde parola doğrulamasını tazeler. */
+export async function ensureReauth(): Promise<void> {
+  await api('/auth/reauth');
+}
+
+/** Parola doğrulaması isteyen bir adresten dosya indirir. */
+export async function startDownload(path: string): Promise<void> {
+  await ensureReauth();
+  window.location.assign(`/api/v1${path}`);
+}

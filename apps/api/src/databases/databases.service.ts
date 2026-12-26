@@ -1,16 +1,12 @@
-import { Injectable } from '@nestjs/common';
-import { AuditStatus } from '@prisma/client';
+import { Injectable, Logger } from '@nestjs/common';
+import { BackupTrigger, JobStatus } from '@prisma/client';
 import { AgentClient } from '../agent/agent.client';
-import type { DbGrantInfo } from '../agent/agent.types';
+import type { DbEngine, DbEngineName, DbGrantInfo } from '../agent/agent.types';
 import { AuditService } from '../audit/audit.service';
+import { BackupsService } from '../backups/backups.service';
 import { AppError } from '../common/app-error';
-import type { AuthContext } from '../common/types';
+import type { Actor } from '../common/types';
 import { PrismaService } from '../prisma/prisma.service';
-
-export interface Actor {
-  auth: AuthContext;
-  ip: string;
-}
 
 const READ_ONLY = new Set(['SELECT', 'SHOW VIEW']);
 
@@ -21,161 +17,150 @@ export function levelOf(privs: string[]): 'ALL' | 'READ' | 'CUSTOM' {
   return 'CUSTOM';
 }
 
+/** PostgreSQL'de veritabanı düzeyi yetkiler: CREATE varsa tam, yalnızca CONNECT varsa salt okuma olarak verilmiştir. */
+export function pgLevelOf(privs: string[]): 'ALL' | 'READ' | 'CUSTOM' {
+  if (privs.includes('CREATE')) return 'ALL';
+  return privs.includes('CONNECT') && !privs.includes('TEMPORARY') ? 'READ' : 'CUSTOM';
+}
+
+const label = (engine: DbEngineName, name: string) => (engine === 'postgres' ? `postgres:${name}` : name);
+
+/**
+ * Veritabanı yönetimi. Liste her zaman veritabanı sunucusundan okunur; panelden önce oluşturulmuş
+ * veritabanları ve kullanıcılar da doğrudan yönetilir. Sistem ve panel veritabanlarını agent korur.
+ */
 @Injectable()
 export class DatabasesService {
+  private readonly logger = new Logger(DatabasesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly agent: AgentClient,
     private readonly audit: AuditService,
+    private readonly backups: BackupsService,
   ) {}
 
-  /** İşlemi çalıştırır ve audit loguna yazar. */
-  async run<T>(action: string, target: string, actor: Actor, fn: () => Promise<T>, metadata?: Record<string, unknown>): Promise<T> {
-    try {
-      const r = await fn();
-      await this.audit.record({ action, status: AuditStatus.SUCCESS, userId: actor.auth.userId, username: actor.auth.username, ip: actor.ip, target, metadata: metadata as never });
-      return r;
-    } catch (err) {
-      await this.audit.record({ action, status: AuditStatus.FAILURE, userId: actor.auth.userId, username: actor.auth.username, ip: actor.ip, target, message: (err as Error).message, metadata: metadata as never });
-      throw err;
-    }
+  run<T>(action: string, target: string, actor: Actor, fn: () => Promise<T>, metadata?: Record<string, unknown>): Promise<T> {
+    return this.audit.run(action, target, actor, fn, metadata);
   }
 
-  async overview() {
-    const [o, dbs, users] = await Promise.all([
-      this.agent.call('db.list', {}),
-      this.prisma.managedDatabase.findMany(),
-      this.prisma.databaseUser.findMany(),
+  engines(): Promise<DbEngine[]> {
+    return this.agent.call('db.engines', {});
+  }
+
+  async overview(engine: DbEngineName) {
+    const [o, dbs] = await Promise.all([
+      this.agent.call('db.list', { engine }, { timeoutMs: 60_000 }),
+      engine === 'mysql' ? this.prisma.managedDatabase.findMany() : Promise.resolve([]),
     ]);
-    const managedDb = new Set(dbs.map((d) => d.name));
-    const managedUser = new Set(users.map((u) => `${u.username}@${u.host}`));
-    const grantsFor = (pred: (g: DbGrantInfo) => boolean) => o.grants.filter(pred).map((g) => ({ user: g.user, host: g.host, database: g.database, level: levelOf(g.privileges), privileges: g.privileges }));
+    const level = engine === 'postgres' ? pgLevelOf : levelOf;
+    const grantsFor = (pred: (g: DbGrantInfo) => boolean) =>
+      o.grants.filter(pred).map((g) => ({ user: g.user, host: g.host ?? '', database: g.database, level: level(g.privileges), privileges: g.privileges }));
     return {
+      engine,
+      flavor: o.flavor,
       version: o.version,
+      port: o.port,
+      socket: o.socket,
+      listen: o.listen,
       databases: o.databases
         .filter((d) => d.name !== 'information_schema' && d.name !== 'performance_schema')
         .map((d) => ({
           ...d,
-          managed: managedDb.has(d.name),
           createdAt: dbs.find((x) => x.name === d.name)?.createdAt ?? null,
-          grants: grantsFor((g) => g.database === d.name),
+          // "*": tüm veritabanlarında geçerli genel yetki
+          grants: grantsFor((g) => g.database === d.name || (g.database === '*' && !o.users.find((u) => u.user === g.user && u.host === g.host)?.superuser)),
         })),
       users: o.users
-        .filter((u) => !u.user.startsWith('mysql.') && !u.user.startsWith('orion_tmp_'))
-        .map((u) => ({ ...u, managed: managedUser.has(`${u.user}@${u.host}`), grants: grantsFor((g) => g.user === u.user && g.host === u.host) })),
+        .filter((u) => !u.user.startsWith('mysql.') && u.user !== 'mariadb.sys' && !u.user.startsWith('orion_tmp_'))
+        .map((u) => ({ ...u, grants: grantsFor((g) => g.user === u.user && (g.host ?? '') === u.host) })),
     };
   }
 
-  async requireManagedDb(name: string) {
-    const d = await this.prisma.managedDatabase.findUnique({ where: { name } });
-    if (!d) throw new AppError('FORBIDDEN', `${name} panel tarafından yönetilmiyor. Önce “Panele bağla” işlemini kullanın.`);
-    return d;
-  }
-
-  async requireManagedUser(username: string, host: string) {
-    const u = await this.prisma.databaseUser.findUnique({ where: { username } });
-    if (!u || u.host !== host) throw new AppError('FORBIDDEN', `${username}@${host} panel tarafından yönetilmiyor.`);
-    return u;
-  }
-
-  async createDatabase(input: { name: string; charset?: string; collation?: string; user?: { username: string; host: string; password: string } }, actor: Actor) {
-    if (input.user) {
-      const exists = await this.prisma.databaseUser.findUnique({ where: { username: input.user.username } });
-      if (exists) throw new AppError('CONFLICT', `${input.user.username} kullanıcısı zaten var. Mevcut kullanıcıya yetki vermek için Kullanıcılar sekmesini kullanın.`);
-    }
-    return this.run('database.create', input.name, actor, async () => {
-      await this.agent.call('db.create', { name: input.name, charset: input.charset, collation: input.collation });
-      const db = await this.prisma.managedDatabase.create({ data: { name: input.name, charset: input.charset ?? 'utf8mb4', collation: input.collation ?? 'utf8mb4_unicode_ci' } });
-      if (input.user) {
-        const u = input.user;
-        try {
-          await this.agent.call('db.user.create', { user: u.username, host: u.host, password: u.password });
-          const rec = await this.prisma.databaseUser.create({ data: { username: u.username, host: u.host } });
-          await this.agent.call('db.grant', { user: u.username, host: u.host, database: input.name, level: 'ALL' });
-          await this.prisma.databaseGrant.create({ data: { databaseId: db.id, userId: rec.id, privileges: 'ALL' } });
-        } catch (err) {
-          // Yarım kalan işlemi geri al: veritabanı boş, güvenle silinebilir.
-          await this.agent.call('db.user.drop', { user: u.username, host: u.host }).catch(() => undefined);
-          await this.prisma.databaseUser.deleteMany({ where: { username: u.username } });
-          await this.agent.call('db.drop', { name: input.name }).catch(() => undefined);
-          await this.prisma.managedDatabase.delete({ where: { id: db.id } }).catch(() => undefined);
-          throw err;
+  async createDatabase(
+    input: { engine: DbEngineName; name: string; charset?: string; collation?: string; owner?: string; user?: { username: string; host: string; password: string } },
+    actor: Actor,
+  ) {
+    const { engine, name, user } = input;
+    return this.run('database.create', label(engine, name), actor, async () => {
+      if (user) {
+        const o = await this.agent.call('db.list', { engine }, { timeoutMs: 60_000 });
+        if (o.users.some((u) => u.user === user.username && (engine === 'postgres' || u.host === user.host))) {
+          throw new AppError('CONFLICT', `${user.username} kullanıcısı zaten var. Veritabanını kullanıcısız oluşturup Kullanıcılar sekmesinden yetki verin.`);
         }
       }
-      return db;
-    }, { user: input.user?.username });
+      const drop: Array<() => Promise<unknown>> = [];
+      try {
+        if (engine === 'postgres') {
+          // PostgreSQL'de yeni kullanıcı veritabanının sahibi olur; böylece tablo oluşturabilir.
+          if (user) {
+            await this.agent.call('db.user.create', { engine, user: user.username, host: '', password: user.password });
+            drop.push(() => this.agent.call('db.user.drop', { engine, user: user.username, host: '' }));
+          }
+          await this.agent.call('db.create', { engine, name, owner: user?.username ?? input.owner });
+        } else {
+          await this.agent.call('db.create', { engine, name, charset: input.charset, collation: input.collation });
+          if (user) {
+            drop.push(() => this.agent.call('db.drop', { engine, name })); // az önce oluşturuldu, boş
+            await this.agent.call('db.user.create', { engine, user: user.username, host: user.host, password: user.password });
+            drop.push(() => this.agent.call('db.user.drop', { engine, user: user.username, host: user.host }));
+            await this.agent.call('db.grant', { engine, user: user.username, host: user.host, database: name, level: 'ALL' });
+          }
+        }
+      } catch (err) {
+        for (const undo of drop.reverse()) await undo().catch((e: Error) => this.logger.warn(`Yarım kalan işlem geri alınamadı: ${e.message}`));
+        throw err;
+      }
+      if (engine === 'mysql') {
+        await this.prisma.managedDatabase
+          .upsert({ where: { name }, update: {}, create: { name, charset: input.charset ?? 'utf8mb4', collation: input.collation ?? 'utf8mb4_unicode_ci' } })
+          .catch((e: Error) => this.logger.warn(e.message));
+      }
+      return { ok: true };
+    }, { user: user?.username });
   }
 
-  async adoptDatabase(name: string, actor: Actor) {
-    const o = await this.agent.call('db.list', {});
+  alter(input: { engine: DbEngineName; name: string; charset?: string; collation?: string; owner?: string; newName?: string }, actor: Actor) {
+    const { engine, name, ...changes } = input;
+    return this.run('database.alter', label(engine, name), actor, () => this.agent.call('db.alter', input, { timeoutMs: 120_000 }), changes);
+  }
+
+  /** Veritabanını siler. Önce tam yedeği alınır; yedek alınamazsa silinmez. */
+  async dropDatabase(engine: DbEngineName, name: string, actor: Actor) {
+    const o = await this.agent.call('db.list', { engine }, { timeoutMs: 60_000 });
     const d = o.databases.find((x) => x.name === name);
     if (!d) throw new AppError('NOT_FOUND', 'Veritabanı bulunamadı.');
-    if (d.protected) throw new AppError('FORBIDDEN', `${name} sistem veya panel veritabanıdır.`);
-    return this.run('database.adopt', name, actor, () => this.prisma.managedDatabase.upsert({ where: { name }, update: {}, create: { name } }));
-  }
-
-  async dropDatabase(name: string, actor: Actor) {
-    const d = await this.requireManagedDb(name);
-    return this.run('database.drop', name, actor, async () => {
-      await this.agent.call('db.drop', { name });
-      await this.prisma.managedDatabase.delete({ where: { id: d.id } });
-      return { ok: true };
+    if (d.protected) throw new AppError('FORBIDDEN', `${name} sistem veya panel veritabanıdır; silinemez.`);
+    return this.run('database.drop', label(engine, name), actor, async () => {
+      const b = await this.backups.create({ type: 'database', engine, name, note: 'Silinmeden önceki son hâli' }, BackupTrigger.PRE_DELETE, actor, true);
+      if (b.status !== JobStatus.SUCCEEDED) {
+        throw new AppError('AGENT_ERROR', `Veritabanı silinmedi: silmeden önceki güvenlik yedeği alınamadı. ${b.error ?? ''}`.trim());
+      }
+      await this.agent.call('db.drop', { engine, name }, { timeoutMs: 120_000 });
+      if (engine === 'mysql') await this.prisma.managedDatabase.deleteMany({ where: { name } });
+      return { ok: true, backupId: b.id };
     });
   }
 
-  async createUser(input: { username: string; host: string; password: string }, actor: Actor) {
-    return this.run('database.user.create', `${input.username}@${input.host}`, actor, async () => {
-      await this.agent.call('db.user.create', { user: input.username, host: input.host, password: input.password });
-      return this.prisma.databaseUser.create({ data: { username: input.username, host: input.host } });
-    });
+  createUser(engine: DbEngineName, u: { username: string; host: string; password: string }, actor: Actor) {
+    return this.run('database.user.create', label(engine, `${u.username}@${u.host}`), actor, () =>
+      this.agent.call('db.user.create', { engine, user: u.username, host: u.host, password: u.password }),
+    );
   }
 
-  async adoptUser(username: string, host: string, actor: Actor) {
-    const o = await this.agent.call('db.list', {});
-    const u = o.users.find((x) => x.user === username && x.host === host);
-    if (!u) throw new AppError('NOT_FOUND', 'Kullanıcı bulunamadı.');
-    if (u.protected) throw new AppError('FORBIDDEN', `${username} sistem veya panel kullanıcısıdır.`);
-    return this.run('database.user.adopt', `${username}@${host}`, actor, () => this.prisma.databaseUser.upsert({ where: { username }, update: { host }, create: { username, host } }));
+  dropUser(engine: DbEngineName, user: string, host: string, actor: Actor) {
+    return this.run('database.user.drop', label(engine, `${user}@${host}`), actor, () => this.agent.call('db.user.drop', { engine, user, host }));
   }
 
-  async dropUser(username: string, host: string, actor: Actor) {
-    const u = await this.requireManagedUser(username, host);
-    return this.run('database.user.drop', `${username}@${host}`, actor, async () => {
-      await this.agent.call('db.user.drop', { user: username, host });
-      await this.prisma.databaseUser.delete({ where: { id: u.id } });
-      return { ok: true };
-    });
+  setPassword(engine: DbEngineName, user: string, host: string, password: string, actor: Actor) {
+    return this.run('database.user.password', label(engine, `${user}@${host}`), actor, () => this.agent.call('db.user.password', { engine, user, host, password }));
   }
 
-  async setPassword(username: string, host: string, password: string, actor: Actor) {
-    await this.requireManagedUser(username, host);
-    return this.run('database.user.password', `${username}@${host}`, actor, async () => {
-      await this.agent.call('db.user.password', { user: username, host, password });
-      return { ok: true };
-    });
+  grant(engine: DbEngineName, i: { username: string; host: string; database: string; level: 'ALL' | 'READ' }, actor: Actor) {
+    return this.run('database.grant', label(engine, `${i.username}@${i.host} → ${i.database}`), actor, () => this.agent.call('db.grant', { engine, user: i.username, host: i.host, database: i.database, level: i.level }), { level: i.level });
   }
 
-  async grant(input: { username: string; host: string; database: string; level: 'ALL' | 'READ' }, actor: Actor) {
-    const u = await this.requireManagedUser(input.username, input.host);
-    const d = await this.requireManagedDb(input.database);
-    return this.run('database.grant', `${input.username}@${input.host} → ${input.database}`, actor, async () => {
-      await this.agent.call('db.grant', { user: input.username, host: input.host, database: input.database, level: input.level });
-      await this.prisma.databaseGrant.upsert({
-        where: { databaseId_userId: { databaseId: d.id, userId: u.id } },
-        update: { privileges: input.level },
-        create: { databaseId: d.id, userId: u.id, privileges: input.level },
-      });
-      return { ok: true };
-    }, { level: input.level });
-  }
-
-  async revoke(input: { username: string; host: string; database: string }, actor: Actor) {
-    const u = await this.requireManagedUser(input.username, input.host);
-    const d = await this.requireManagedDb(input.database);
-    return this.run('database.revoke', `${input.username}@${input.host} → ${input.database}`, actor, async () => {
-      await this.agent.call('db.revoke', { user: input.username, host: input.host, database: input.database });
-      await this.prisma.databaseGrant.deleteMany({ where: { databaseId: d.id, userId: u.id } });
-      return { ok: true };
-    });
+  revoke(engine: DbEngineName, i: { username: string; host: string; database: string }, actor: Actor) {
+    return this.run('database.revoke', label(engine, `${i.username}@${i.host} → ${i.database}`), actor, () => this.agent.call('db.revoke', { engine, user: i.username, host: i.host, database: i.database }));
   }
 }

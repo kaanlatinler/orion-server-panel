@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { errorMessage } from '@/lib/api';
 import { AddDomainDialog } from './add-site-dialogs';
+import { ExternalSites } from './external-sites';
 import { SiteStatusBadge, SslBadge } from './badges';
 import { formatDate } from './format';
 import { useAddresses, useDomains } from './queries';
@@ -42,7 +43,7 @@ export function DomainsView({ initialAdd = false }: { initialAdd?: boolean }) {
         <Card>
           <EmptyState
             icon={Globe}
-            title="Henüz alan adı yok"
+            title="Panelden eklenen alan adı yok"
             description="İlk alan adınızı ekleyin. Ardından DNS sağlayıcınızda A kaydını bu sunucuya yönlendirip SSL oluşturabilirsiniz."
             action={
               <Button onClick={() => setAdding(true)}>
@@ -113,6 +114,7 @@ export function DomainsView({ initialAdd = false }: { initialAdd?: boolean }) {
           </Table>
         </Card>
       )}
+      <ExternalSites only="domains" title="Sunucuda bulunan alan adları" />
       <AddDomainDialog open={adding} onOpenChange={setAdding} />
     </PageContainer>
   );

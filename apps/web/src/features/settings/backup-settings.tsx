@@ -53,7 +53,7 @@ export function BackupSettings() {
             <Input id="b-retention" type="number" min={1} max={100} {...form.register('retention', { valueAsNumber: true })} />
             <FieldHint>Her site ve veritabanı için en yeni bu kadar yedek tutulur; eskiler otomatik silinir. Geri yükleme öncesi alınan güvenlik yedeklerinden son 3 tanesi ayrıca saklanır.</FieldHint>
           </div>
-          <Row title="Otomatik günlük yedek" description="Her gün seçilen saatte (sunucu saati) tüm sitelerin ve panelin yönettiği veritabanlarının yedeği alınır.">
+          <Row title="Otomatik günlük yedek" description="Her gün seçilen saatte (sunucu saati) aşağıda seçilen her şeyin yedeği alınır.">
             <Controller control={form.control} name="scheduleEnabled" render={({ field }) => <Switch checked={!!field.value} onCheckedChange={field.onChange} aria-label="Otomatik günlük yedek" />} />
           </Row>
           {enabled && (
@@ -71,8 +71,14 @@ export function BackupSettings() {
               <Row title="Site dosyaları" description="Her site dizini (loglar hariç).">
                 <Controller control={form.control} name="includeSites" render={({ field }) => <Switch checked={!!field.value} onCheckedChange={field.onChange} aria-label="Site dosyaları" />} />
               </Row>
-              <Row title="Veritabanları" description="Panelin yönettiği MySQL veritabanları.">
+              <Row title="Veritabanları" description="Sunucudaki tüm MySQL, MariaDB ve PostgreSQL veritabanları (sistem veritabanları hariç).">
                 <Controller control={form.control} name="includeDatabases" render={({ field }) => <Switch checked={!!field.value} onCheckedChange={field.onChange} aria-label="Veritabanları" />} />
+              </Row>
+              <Row title="Panel dışında kurulmuş siteler" description="Nginx'te bulunan, panelden eklenmemiş sitelerin dizinleri.">
+                <Controller control={form.control} name="includeExternal" render={({ field }) => <Switch checked={!!field.value} onCheckedChange={field.onChange} aria-label="Panel dışında kurulmuş siteler" />} />
+              </Row>
+              <Row title="Sunucu yapılandırması" description="Nginx, SSL sertifikaları, PHP, veritabanı ayarları, servisler ve zamanlanmış görevler.">
+                <Controller control={form.control} name="includeConfig" render={({ field }) => <Switch checked={!!field.value} onCheckedChange={field.onChange} aria-label="Sunucu yapılandırması" />} />
               </Row>
             </div>
           )}

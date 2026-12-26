@@ -12,7 +12,7 @@ import { errorMessage } from '@/lib/api';
 import { SiteStatusBadge } from '../hosting/badges';
 import { formatDateTime } from '../hosting/format';
 import { CreateWebsiteDialog } from './create-website-dialog';
-import { ExternalSites } from './external-sites';
+import { ExternalSites } from '../hosting/external-sites';
 import { AppStatusBadge, TYPE_INFO } from './labels';
 import { useWebsites } from './queries';
 
@@ -38,7 +38,7 @@ export function WebsitesView({ initialCreate, preselect }: { initialCreate?: boo
         <Card>
           <EmptyState
             icon={LayoutTemplate}
-            title="Henüz web sitesi yok"
+            title="Panelden yayınlanan site yok"
             description="Bir alan adı veya alt alan adına proje bağlayın. Nginx, PHP-FPM ve systemd yapılandırması otomatik hazırlanır."
             action={
               <Button onClick={() => setCreating(true)}>

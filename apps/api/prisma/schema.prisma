@@ -331,6 +331,7 @@ model DatabaseUser {
   @@map("database_users")
 }
 
+/// Kullanılmıyor: yetkiler her zaman veritabanı sunucusundan okunur (eski sürüme dönüş için korunur).
 model DatabaseGrant {
   databaseId String
   userId     String
@@ -349,12 +350,16 @@ enum BackupKind {
   FILES
   DATABASE
   FULL
+  /// Nginx, SSL, PHP, veritabanı ayarları vb. sunucu yapılandırması
+  CONFIG
 }
 
 enum BackupTrigger {
   MANUAL
   SCHEDULED
   PRE_RESTORE
+  /// Veritabanı silinmeden önce alınan otomatik yedek; kendiliğinden silinmez
+  PRE_DELETE
 }
 
 model Backup {
@@ -362,8 +367,12 @@ model Backup {
   kind       BackupKind
   /// Site yedeğinde adres (hostname), veritabanı yedeğinde veritabanı adı
   target     String        @db.VarChar(255)
+  /// Veritabanı yedeğinde "mysql" | "postgres"
+  engine     String?       @db.VarChar(16)
+  /// Panel dışı site ve klasör yedeklerinde kaynak dizin
+  sourcePath String?       @db.VarChar(1024)
   trigger    BackupTrigger @default(MANUAL)
-  /// Site yedeklerinde kaynak site ("domain" | "subdomain") ve kimliği
+  /// "domain" | "subdomain" (siteId ile), "external" (panel dışı site) veya "path" (klasör)
   siteKind   String?       @db.VarChar(16)
   siteId     String?       @db.VarChar(32)
   note       String?       @db.VarChar(255)
@@ -379,4 +388,23 @@ model Backup {
   @@index([createdAt])
   @@index([kind, target])
   @@map("backups")
+}
+
+/// Geri yükleme geçmişi ve durumu.
+model Restore {
+  id                 String    @id @default(cuid())
+  backupId           String?   @db.VarChar(32)
+  kind               String    @db.VarChar(16)
+  target             String    @db.VarChar(255)
+  /// Sunucuda bulunan (panelin almadığı) bir dosyadan geri yüklemede dosya yolu
+  sourceFile         String?   @db.VarChar(1024)
+  status             JobStatus @default(QUEUED)
+  message            String?   @db.VarChar(2048)
+  preRestoreBackupId String?   @db.VarChar(32)
+  username           String?   @db.VarChar(64)
+  startedAt          DateTime  @default(now())
+  finishedAt         DateTime?
+
+  @@index([startedAt])
+  @@map("restores")
 }
