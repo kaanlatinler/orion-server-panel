@@ -14,7 +14,7 @@ Belgeler: [Mimari](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Güvenlik](do
 ## Hızlı başlangıç
 
 ```bash
-git clone <depo-adresi> ~/orion-server-panel
+git clone https://github.com/kaanlatinler/orion-server-panel.git ~/orion-server-panel
 cd ~/orion-server-panel
 sudo bash install.sh --domain panel.ornek.com --email siz@ornek.com
 ```
@@ -98,7 +98,7 @@ cd apps/api && DATABASE_URL="mysql://…/orion_test" npm run test:e2e   # gerçe
 Kodu sunucuya alıp kurulum scriptini çalıştırın:
 
 ```bash
-git clone <depo-adresi> ~/orion-server-panel     # veya dosyaları kopyalayın
+git clone https://github.com/kaanlatinler/orion-server-panel.git ~/orion-server-panel     # veya dosyaları kopyalayın
 cd ~/orion-server-panel
 sudo bash install.sh                              # https://SUNUCU_IP:8443, kendinden imzalı sertifika
 # ya da alan adıyla (A kaydı bu sunucuyu göstermeli):
