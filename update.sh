@@ -48,6 +48,8 @@ NODE_BIN=$(awk '/^ExecStart=/{sub(/^ExecStart=/,""); print $1; exit}' /etc/syste
 [[ -x "$NODE_BIN" ]] || die "Node.js bulunamadı ($NODE_BIN). install.sh'i yeniden çalıştırın."
 export PATH="$(dirname "$NODE_BIN"):$PATH"
 
+load_ports
+
 if ((ROLLBACK)); then
   step "Önceki sürüme dönülüyor"
   CUR_ID=$(basename "$PREVIOUS")
@@ -113,7 +115,8 @@ if ! wait_healthy; then
   die "Güncelleme başarısız. Günlükler: journalctl -u orion-api -u orion-web -u orion-agent -n 100"
 fi
 
-step "6/6 Temizlik"
+step "6/6 Nginx yapılandırması ve temizlik"
+refresh_panel_conf
 prune_releases
 find "$ORION_BACKUP_DIR" -maxdepth 1 -name 'panel-*.sql.gz' -mtime +30 -delete 2>/dev/null || true
 /usr/local/sbin/orion-doctor >/dev/null || warn "Sağlık kontrolü sorun buldu: sudo orion-doctor"

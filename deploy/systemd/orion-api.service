@@ -1,7 +1,7 @@
 # Orion Server Panel — install.sh tarafından oluşturuldu
 [Unit]
 Description=Orion Server Panel - API
-After=network.target mysql.service orion-agent.service
+After=network.target mysql.service mariadb.service orion-agent.service
 Wants=orion-agent.service
 StartLimitIntervalSec=0
 

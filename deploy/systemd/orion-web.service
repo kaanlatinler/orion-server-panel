@@ -11,8 +11,8 @@ Group=orion
 WorkingDirectory=__ROOT__/apps/web/.next/standalone/apps/web
 Environment=NODE_ENV=production
 Environment=HOSTNAME=127.0.0.1
-Environment=PORT=3000
-Environment=API_INTERNAL_URL=http://127.0.0.1:4000
+Environment=PORT=__WEB_PORT__
+Environment=API_INTERNAL_URL=http://127.0.0.1:__API_PORT__
 Environment=NEXT_TELEMETRY_DISABLED=1
 ExecStart=__NODE__ server.js
 Restart=always

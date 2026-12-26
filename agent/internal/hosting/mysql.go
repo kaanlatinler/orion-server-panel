@@ -549,6 +549,23 @@ func (m *Manager) DBImport(ctx context.Context, engine, name, source string) (ma
 	return map[string]any{"ok": true, "bytes": st.Size()}, nil
 }
 
+// releaseImportUser, içe aktarmada kullanılan geçici hesabı siler. Dosya görünüm, tetikleyici, rutin
+// veya zamanlanmış görev içeriyorsa bunların sahibi (DEFINER) bu hesaptır; silinirse çalışmazlar.
+// O durumda hesap kilitlenir: kimse oturum açamaz, yetkisi de yalnızca o veritabanıyla sınırlıdır.
+func (m *Manager) releaseImportUser(user, acc string) {
+	ctx := context.Background()
+	def := sqlString(user + "@localhost")
+	rows, err := m.sql(ctx, "SELECT (SELECT COUNT(*) FROM information_schema.VIEWS WHERE DEFINER="+def+")"+
+		"+(SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE DEFINER="+def+")"+
+		"+(SELECT COUNT(*) FROM information_schema.ROUTINES WHERE DEFINER="+def+")"+
+		"+(SELECT COUNT(*) FROM information_schema.EVENTS WHERE DEFINER="+def+");")
+	if err == nil && len(rows) == 1 && len(rows[0]) == 1 && rows[0][0] == "0" {
+		_, _ = m.sql(ctx, fmt.Sprintf("DROP USER IF EXISTS %s;", acc))
+		return
+	}
+	_, _ = m.sql(ctx, fmt.Sprintf("ALTER USER %s ACCOUNT LOCK;", acc))
+}
+
 // importReader, SQL akışını yalnızca hedef veritabanında yetkili geçici bir kullanıcıyla çalıştırır.
 func (m *Manager) importReader(ctx context.Context, name string, r io.Reader) error {
 	rb := make([]byte, 9)
@@ -558,10 +575,11 @@ func (m *Manager) importReader(ctx context.Context, name string, r io.Reader) er
 	_, _ = rand.Read(pb)
 	tmpPass := hex.EncodeToString(pb)
 	acc := account(tmpUser, "localhost")
+	r = portableSQL(r, "mysql")
 	if _, err := m.sql(ctx, fmt.Sprintf("CREATE USER %s IDENTIFIED BY %s;\nGRANT ALL PRIVILEGES ON %s.* TO %s;", acc, sqlString(tmpPass), ident(name), acc)); err != nil {
 		return err
 	}
-	defer func() { _, _ = m.sql(context.Background(), fmt.Sprintf("DROP USER IF EXISTS %s;", acc)) }()
+	defer func() { m.releaseImportUser(tmpUser, acc) }()
 
 	cnf, err := os.CreateTemp("", "orion-mysql-*.cnf")
 	if err != nil {
@@ -580,7 +598,7 @@ func (m *Manager) importReader(ctx context.Context, name string, r io.Reader) er
 	if res.ExitCode != 0 {
 		msg := mysqlError(res.Stderr)
 		if strings.Contains(msg, "SUPER") || strings.Contains(msg, "SET_USER_ID") || strings.Contains(msg, "DEFINER") {
-			msg += " (Dosyadaki DEFINER ifadeleri başka bir kullanıcıya ait olabilir; dökümü --skip-definer ile alın veya DEFINER satırlarını kaldırın.)"
+			msg += " (Dosyadaki DEFINER ifadeleri başka bir kullanıcıya ait; bu ifadeleri kaldırıp yeniden deneyin.)"
 		}
 		if strings.Contains(msg, "Access denied") {
 			msg += " (İçe aktarılan dosya yalnızca seçilen veritabanını değiştirebilir; USE veya CREATE DATABASE satırlarını kaldırın.)"

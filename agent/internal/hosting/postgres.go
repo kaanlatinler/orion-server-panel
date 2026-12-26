@@ -473,7 +473,7 @@ func (m *Manager) pgImport(ctx context.Context, name string, r io.Reader) error 
 		Dir: "/", As: execx.Identity{UID: uid, GID: gid}, Timeout: 2 * time.Hour,
 		Env: []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=/nonexistent", "PGHOST=127.0.0.1", "PGPORT=" + strconv.Itoa(ports[0]),
 			"PGUSER=" + tmp, "PGPASSWORD=" + pass, "PGOPTIONS=" + options, "PGCONNECT_TIMEOUT=10", "PGCLIENTENCODING=UTF8"},
-		Stdin: r, Output: io.Discard, Stderr: errBuf,
+		Stdin: portableSQL(r, "postgres"), Output: io.Discard, Stderr: errBuf,
 	})
 	if err != nil {
 		return opErr("içe aktarma çalıştırılamadı: %v", err)

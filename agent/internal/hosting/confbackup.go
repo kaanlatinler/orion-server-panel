@@ -129,17 +129,16 @@ func (m *Manager) ConfigSnapshots(path string, limit int) ([]ConfigSnapshot, err
 	if err != nil {
 		return nil, opErr("yapılandırma yedekleri okunamadı: %v", err)
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() > entries[j].Name() })
 	for _, e := range entries {
 		s, err := m.readSnapshot(e.Name())
 		if err != nil || (path != "" && s.Path != path) {
 			continue
 		}
-		if out = append(out, s); len(out) >= limit {
-			break
-		}
+		out = append(out, s)
 	}
-	return out, nil
+	// Kimlik saniye hassasiyetinde; aynı saniyedeki kopyalar kayıt zamanına göre sıralanır.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
+	return out[:min(len(out), limit)], nil
 }
 
 // SnapshotContent, saklanan kopyanın içeriğidir.

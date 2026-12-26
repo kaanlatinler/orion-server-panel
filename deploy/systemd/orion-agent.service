@@ -18,7 +18,8 @@ NoNewPrivileges=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-RestrictSUIDSGID=true
+# RestrictSUIDSGID kullanılmaz: systemd bu ayarla openat2() çağrısını tümüyle kapatır; dosya
+# yöneticisinin sembolik bağlantı koruması bu çağrıya dayanır.
 LockPersonality=true
 
 [Install]

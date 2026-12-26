@@ -206,6 +206,7 @@ describeDb('Güvenlik testleri (e2e)', () => {
   });
 
   it('yedek kimliğinde yol enjeksiyonunu reddeder', async () => {
+    await prisma.session.updateMany({ where: { user: { username } }, data: { reauthAt: new Date() } });
     for (const id of ['..%2F..%2Fetc%2Fpasswd', 'cABC', 'c' + 'a'.repeat(40)]) {
       const res = await authed('get', `/backups/${id}/download`);
       expect([400, 404]).toContain(res.status);

@@ -6,6 +6,12 @@
 set -uo pipefail
 
 FAIL=0
+env_value() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n1; }
+API_PORT=$(env_value /etc/orion/api.env API_PORT); API_PORT=${API_PORT:-4000}
+WEB_PORT=$(env_value /etc/orion/install.env WEB_PORT); WEB_PORT=${WEB_PORT:-3000}
+# MariaDB kurulu sunucularda servis adı mariadb'dir.
+DB_SERVICE=mysql
+systemctl cat mariadb.service >/dev/null 2>&1 && DB_SERVICE=mariadb
 WARN=0
 if [[ -t 1 ]]; then G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; N=$'\e[0m'; else G=''; Y=''; R=''; N=''; fi
 pass() { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
@@ -15,7 +21,7 @@ fail() { printf '  %s✗%s %s\n' "$R" "$N" "$*"; FAIL=$((FAIL + 1)); }
 [[ $EUID -eq 0 ]] || { echo "sudo ile çalıştırın: sudo orion-doctor" >&2; exit 2; }
 
 echo "Servisler"
-for s in orion-agent orion-api orion-web nginx mysql; do
+for s in orion-agent orion-api orion-web nginx "$DB_SERVICE"; do
   if systemctl is-active --quiet "$s"; then pass "$s çalışıyor"; else fail "$s çalışmıyor (journalctl -u $s -n 50)"; fi
 done
 for s in orion-agent orion-api orion-web; do
@@ -32,11 +38,11 @@ else
 fi
 
 echo "API ve web"
-health=$(curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:4000/api/v1/health 2>/dev/null || true)
+health=$(curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:$API_PORT/api/v1/health 2>/dev/null || true)
 if [[ $health == *'"status":"ok"'* ]]; then pass "API sağlıklı"; else fail "API yanıt vermiyor ya da sağlıksız: ${health:-yanıt yok}"; fi
 [[ $health == *'"database":true'* ]] && pass "API veritabanına bağlı" || fail "API veritabanına bağlanamıyor"
-if curl --noproxy '*' -fsS --max-time 5 -o /dev/null http://127.0.0.1:3000/login 2>/dev/null; then pass "Web arayüzü yanıt veriyor"; else fail "Web arayüzü yanıt vermiyor"; fi
-for port in 3000 4000; do
+if curl --noproxy '*' -fsS --max-time 5 -o /dev/null http://127.0.0.1:$WEB_PORT/login 2>/dev/null; then pass "Web arayüzü yanıt veriyor"; else fail "Web arayüzü yanıt vermiyor"; fi
+for port in "$WEB_PORT" "$API_PORT"; do
   if ss -Hltn "sport = :$port" 2>/dev/null | awk '{print $4}' | grep -qvE '^(127\.0\.0\.1|\[::1\]):'; then
     fail "Port $port dış arayüzlerde dinliyor; yalnızca 127.0.0.1 olmalı"
   fi

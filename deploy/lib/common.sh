@@ -15,6 +15,7 @@ ORION_USER=orion
 API_ENV="$ORION_ETC/api.env"
 AGENT_JSON="$ORION_ETC/agent.json"
 AGENT_TOKEN="$ORION_ETC/agent.token"
+INSTALL_ENV="$ORION_ETC/install.env"
 NGINX_PANEL_CONF=/etc/nginx/sites-available/orion-panel.conf
 NGINX_PANEL_LINK=/etc/nginx/sites-enabled/orion-panel.conf
 ORION_MARKER="# Orion Server Panel"
@@ -87,16 +88,50 @@ version_ge() { # $1 >= $2 ?
   [[ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" == "$2" ]]
 }
 
+# Sunucuda kurulu MySQL uyumlu veritabanı: mariadb | mysql | (yok)
+detect_db_server() {
+  if command -v mariadbd >/dev/null 2>&1; then echo mariadb
+  elif command -v mysqld >/dev/null 2>&1; then echo mysql
+  fi
+}
+
+# TCP portunu dinleyen süreç(ler)in adı; port boşsa hiçbir şey yazmaz.
+port_owner() { ss -Hltnp "sport = :$1" 2>/dev/null | grep -oE '\(\("[^"]+' | cut -c4- | sort -u | tr '\n' ' ' | sed 's/ $//' || true; }
+port_busy() { [[ -n "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]]; }
+
+# Paket kurmadan önce: 80/443 Nginx dışında bir sunucudaysa (Apache, Caddy…) mevcut siteler
+# bozulmasın diye hiçbir şey değiştirmeden durur.
+check_web_server() {
+  local p owner
+  for p in 80 443; do
+    owner=$(port_owner "$p")
+    [[ -z "$owner" || "$owner" == nginx ]] && continue
+    die "Port $p şu an \"$owner\" tarafından kullanılıyor. Orion, Nginx ile çalışır; mevcut sitelerinizi bozmamak için hiçbir değişiklik yapılmadı. Önce siteleri Nginx'e taşıyın ya da o servisi kapatın."
+  done
+}
+
+# Yalnızca eksik paketler kurulur. Kurulu veritabanı sunucusu, PHP, Certbot veya Composer
+# (depo dışından gelse bile) değiştirilmez; yanına ikinci bir sürüm eklenmez.
 install_packages() {
-  local pkgs=(nginx mysql-server certbot ufw curl ca-certificates tar gzip unzip git openssl python3 rsync
-    php-fpm php-mysql php-mbstring php-xml php-curl php-zip composer python3-venv)
+  local pkgs=(nginx ufw curl ca-certificates tar gzip unzip xz-utils git openssl python3 python3-venv rsync)
+  DB_SERVICE=$(detect_db_server)
+  if [[ -z "$DB_SERVICE" ]]; then
+    pkgs+=(mysql-server)
+    DB_SERVICE=mysql
+  else
+    info "Kurulu veritabanı sunucusu kullanılacak: $DB_SERVICE"
+  fi
+  command -v certbot >/dev/null 2>&1 || pkgs+=(certbot)
+  compgen -G '/etc/php/*/fpm' >/dev/null || pkgs+=(php-fpm php-mysql php-mbstring php-xml php-curl php-zip)
+  command -v composer >/dev/null 2>&1 || pkgs+=(composer)
   local missing=()
   for p in "${pkgs[@]}"; do
     dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || missing+=("$p")
   done
   if ((${#missing[@]})); then
     info "Kurulacak paketler: ${missing[*]}"
-    export DEBIAN_FRONTEND=noninteractive
+    # needrestart, paket kurulumundan sonra çalışan servisleri kendiliğinden yeniden başlatmasın.
+    export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1
     run_quiet apt-get update -q
     run_quiet apt-get install -y -q --no-install-recommends "${missing[@]}"
   fi
@@ -217,6 +252,75 @@ env_set() {
 }
 env_get() { grep -m1 "^$1=" "$API_ENV" 2>/dev/null | cut -d= -f2- | sed 's/^"//; s/"$//'; }
 
+install_env_get() { sed -n "s/^$1=//p" "$INSTALL_ENV" 2>/dev/null | tail -n1 || true; }
+
+# İç portlar: kayıtlı değer korunur; ilk kurulumda 4000/3000 doluysa boş bir port seçilir.
+free_port() { # $1 tercih edilen, $2 aralık başı
+  local p=$1
+  port_busy "$p" || { echo "$p"; return; }
+  for ((p = $2; p < $2 + 100; p++)); do port_busy "$p" || { echo "$p"; return; }; done
+  return 1
+}
+load_ports() {
+  API_PORT=$(env_get API_PORT); API_PORT=${API_PORT:-4000}
+  WEB_PORT=$(install_env_get WEB_PORT)
+  # install.env'i olmayan eski kurulumlarda çalışan servisin portu geçerlidir.
+  [[ -n "$WEB_PORT" ]] || WEB_PORT=$(sed -n 's/^Environment=PORT=//p' /etc/systemd/system/orion-web.service 2>/dev/null | head -n1 || true)
+  WEB_PORT=${WEB_PORT:-3000}
+}
+
+# ───────────────────────────── panelin Nginx dosyası ─────────────────────────────
+render_panel_conf() { # $1 listen, $2 server_name, $3 cert, $4 key, $5 http bloğu ekle (0/1)
+  local out
+  out=$(mktemp)
+  if [[ "$5" == 1 ]]; then
+    sed "s#__SERVER_NAME__#$2#g" "$ORION_CURRENT/deploy/nginx/orion-panel-http.conf" >>"$out"
+    echo >>"$out"
+  fi
+  sed -e "s#__LISTEN__#$1#g" -e "s#__SERVER_NAME__#$2#g" -e "s#__CERT__#$3#g" -e "s#__KEY__#$4#g" \
+    -e "s#__API_PORT__#$API_PORT#g" -e "s#__WEB_PORT__#$WEB_PORT#g" \
+    "$ORION_CURRENT/deploy/nginx/orion-panel.conf" >>"$out"
+  [[ -s /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' "$out"
+  { echo "$ORION_MARKER — install.sh tarafından oluşturuldu."; cat "$out"; } >"$NGINX_PANEL_CONF"
+  rm -f "$out"
+  ln -sfn "$NGINX_PANEL_CONF" "$NGINX_PANEL_LINK"
+}
+
+backup_panel_conf() {
+  NGINX_BACKUP=''
+  [[ -f "$NGINX_PANEL_CONF" ]] || return 0
+  NGINX_BACKUP=$(mktemp)
+  cp -a "$NGINX_PANEL_CONF" "$NGINX_BACKUP"
+}
+
+# Test geçerse Nginx'i yeniden yükler; geçmezse panel dosyasını önceki hâline döndürür.
+apply_nginx() {
+  if nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx
+    return 0
+  fi
+  nginx -t 2>&1 | tail -n 5 >&2 || true
+  if [[ -n "$NGINX_BACKUP" ]]; then cp -a "$NGINX_BACKUP" "$NGINX_PANEL_CONF"; else rm -f "$NGINX_PANEL_CONF" "$NGINX_PANEL_LINK"; fi
+  nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
+  return 1
+}
+
+# Güncellemede: adres ve sertifika mevcut dosyadan okunur, geri kalanı yeni şablondan üretilir.
+refresh_panel_conf() {
+  [[ -f "$NGINX_PANEL_CONF" ]] && grep -q "^$ORION_MARKER" "$NGINX_PANEL_CONF" || return 0
+  local listen name cert key http=0
+  listen=$(sed -nE 's/^\s*listen ([0-9]+ ssl[^;]*);.*/\1/p' "$NGINX_PANEL_CONF" | head -n1)
+  cert=$(awk '$1=="ssl_certificate"{gsub(";","",$2); print $2; exit}' "$NGINX_PANEL_CONF")
+  key=$(awk '$1=="ssl_certificate_key"{gsub(";","",$2); print $2; exit}' "$NGINX_PANEL_CONF")
+  name=$(awk '/listen .*ssl/ {f=1} f && $1=="server_name" {gsub(";","",$2); print $2; exit}' "$NGINX_PANEL_CONF")
+  [[ -n "$listen" && -n "$cert" && -n "$key" && -n "$name" ]] || { warn "Panelin Nginx dosyası tanınmadı; olduğu gibi bırakıldı."; return 0; }
+  grep -qE '^\s*listen 80;' "$NGINX_PANEL_CONF" && http=1
+  backup_panel_conf
+  render_panel_conf "$listen" "$name" "$cert" "$key" "$http"
+  if apply_nginx; then ok "Panelin Nginx yapılandırması güncel"; else warn "Yeni panel Nginx şablonu testten geçmedi; eskisi korundu."; fi
+  rm -f "$NGINX_BACKUP"
+}
+
 load_api_env() {
   set -a
   # shellcheck disable=SC1090
@@ -248,7 +352,7 @@ build_release() {
   (cd "$RELEASE_DIR/apps/api" && run_quiet npm run build)
   [[ -f "$RELEASE_DIR/apps/api/dist/main.js" ]] || die "API derlemesi çıktı üretmedi."
   info "Web arayüzü derleniyor…"
-  (cd "$RELEASE_DIR/apps/web" && run_quiet env NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 npx next build)
+  (cd "$RELEASE_DIR/apps/web" && run_quiet env NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 "API_INTERNAL_URL=http://127.0.0.1:$API_PORT" npx next build)
   local standalone="$RELEASE_DIR/apps/web/.next/standalone/apps/web"
   [[ -f "$standalone/server.js" ]] || die "Web derlemesi standalone çıktı üretmedi."
   mkdir -p "$standalone/.next"
@@ -273,7 +377,7 @@ install_units() {
       cp -a "$target" "$ORION_ETC/backup/$ts/"
       warn "Mevcut $u.service yedeklendi: $ORION_ETC/backup/$ts/"
     fi
-    sed -e "s#__ROOT__#$ORION_CURRENT#g" -e "s#__NODE__#$NODE_BIN#g" \
+    sed -e "s#__ROOT__#$ORION_CURRENT#g" -e "s#__NODE__#$NODE_BIN#g" -e "s#__API_PORT__#$API_PORT#g" -e "s#__WEB_PORT__#$WEB_PORT#g" \
       "$ORION_CURRENT/deploy/systemd/$u.service" >"$target.tmp"
     mv "$target.tmp" "$target"
   done
@@ -301,8 +405,8 @@ wait_healthy() {
   local i api_ok=0 web_ok=0 agent_ok=0
   for ((i = 0; i < 45; i++)); do
     [[ $agent_ok == 1 ]] || { [[ -S /run/orion/agent.sock ]] && systemctl is-active --quiet orion-agent && agent_ok=1; }
-    [[ $api_ok == 1 ]] || { curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:4000/api/v1/health 2>/dev/null | grep -q '"status":"ok"' && api_ok=1; }
-    [[ $web_ok == 1 ]] || { curl --noproxy '*' -fsS --max-time 3 -o /dev/null http://127.0.0.1:3000/login 2>/dev/null && web_ok=1; }
+    [[ $api_ok == 1 ]] || { curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:$API_PORT/api/v1/health 2>/dev/null | grep -q '"status":"ok"' && api_ok=1; }
+    [[ $web_ok == 1 ]] || { curl --noproxy '*' -fsS --max-time 3 -o /dev/null http://127.0.0.1:$WEB_PORT/login 2>/dev/null && web_ok=1; }
     if [[ $api_ok$web_ok$agent_ok == 111 ]]; then
       ok "Agent, API ve web arayüzü çalışıyor"
       return 0

@@ -10,6 +10,8 @@
 #                         Verilmezse (veya sertifika alınamazsa) panel https://SUNUCU_IP:8443
 #                         adresinde, kendinden imzalı sertifikayla çalışır.
 #   --email E_POSTA       Let's Encrypt bildirim adresi (alan adıyla birlikte önerilir).
+#   --api-port / --web-port PORT  Panelin yalnızca 127.0.0.1'de dinleyen iç portları
+#                         (varsayılan 4000/3000; doluysa ilk kurulumda boş port seçilir).
 #   --port PORT           Alan adı yoksa kullanılacak HTTPS portu (varsayılan 8443).
 #   --ip-only             Kayıtlı panel alan adını bırakıp IP:port adresine döner.
 #   --admin-user AD       İlk yönetici kullanıcı adı (varsayılan admin).
@@ -35,11 +37,11 @@ ENABLE_FIREWALL=0
 INTERACTIVE=1
 MYSQL_DEFAULTS=''
 IP_ONLY=0
+OPT_API_PORT=''
+OPT_WEB_PORT=''
 [[ -t 0 ]] || INTERACTIVE=0
 
 # Önceki kurulumun panel adresi ayarları (yeniden çalıştırmada korunur; bayraklar önceliklidir).
-INSTALL_ENV=/etc/orion/install.env
-install_env_get() { [[ -r "$INSTALL_ENV" ]] && sed -n "s/^$1=//p" "$INSTALL_ENV" | tail -n1 || true; }
 DOMAIN=$(install_env_get PANEL_DOMAIN)
 EMAIL=$(install_env_get PANEL_EMAIL)
 PANEL_PORT=$(install_env_get PANEL_PORT)
@@ -50,6 +52,8 @@ while (($#)); do
     --domain) DOMAIN=${2:-}; shift 2 ;;
     --email) EMAIL=${2:-}; shift 2 ;;
     --port) PANEL_PORT=${2:-}; shift 2 ;;
+    --api-port) OPT_API_PORT=${2:-}; shift 2 ;;
+    --web-port) OPT_WEB_PORT=${2:-}; shift 2 ;;
     --admin-user) ADMIN_USER=${2:-}; shift 2 ;;
     --ip-only) IP_ONLY=1; shift ;;
     --enable-firewall) ENABLE_FIREWALL=1; shift ;;
@@ -66,6 +70,9 @@ REQUESTED_DOMAIN=$DOMAIN
 [[ -z "$DOMAIN" || "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || die "Geçersiz alan adı: $DOMAIN"
 [[ -z "$EMAIL" || "$EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "Geçersiz e-posta: $EMAIL"
 [[ "$PANEL_PORT" =~ ^[0-9]+$ ]] && ((PANEL_PORT >= 1024 && PANEL_PORT <= 65535)) || die "Geçersiz port: $PANEL_PORT"
+for p in "$OPT_API_PORT" "$OPT_WEB_PORT"; do
+  [[ -z "$p" ]] || { [[ "$p" =~ ^[0-9]+$ ]] && ((p >= 1024 && p <= 65535)); } || die "Geçersiz iç port: $p"
+done
 [[ "$ADMIN_USER" =~ ^[a-z][a-z0-9_.-]{2,31}$ ]] || die "Geçersiz yönetici kullanıcı adı: $ADMIN_USER"
 [[ -z "$MYSQL_DEFAULTS" || -r "$MYSQL_DEFAULTS" ]] || die "MySQL ayar dosyası okunamıyor: $MYSQL_DEFAULTS"
 
@@ -87,6 +94,7 @@ printf '%sOrion Server Panel kurulumu%s\n' "$C_BOLD" "$C_RESET"
 # ─────────────────────────────────────────────────────────────────────────────
 step "1/12 İşletim sistemi kontrol ediliyor"
 check_os
+check_web_server
 FIRST_INSTALL=1
 [[ -L "$ORION_CURRENT" ]] && FIRST_INSTALL=0
 if [[ -d "$ORION_ROOT" && ! -L "$ORION_CURRENT" && -n "$(ls -A "$ORION_ROOT" 2>/dev/null | grep -v -e '^releases$' -e '^toolchain$' -e '^runtimes$' || true)" ]]; then
@@ -103,7 +111,7 @@ fi
 
 step "2/12 Gerekli paketler kontrol ediliyor"
 install_packages
-systemctl enable --now mysql >/dev/null 2>&1 || true
+systemctl enable --now "$DB_SERVICE" >/dev/null 2>&1 || true
 systemctl enable --now nginx >/dev/null 2>&1 || true
 
 step "3/12 Node.js ve Go hazırlanıyor"
@@ -119,16 +127,22 @@ fi
 chown root:"$ORION_USER" "$AGENT_TOKEN"
 chmod 0640 "$AGENT_TOKEN"
 
-step "5/12 MySQL bağlantısı hazırlanıyor"
+step "5/12 Veritabanı bağlantısı hazırlanıyor ($DB_SERVICE)"
 MYSQL=(mysql --protocol=socket)
 [[ -n "$MYSQL_DEFAULTS" ]] && MYSQL=(mysql "--defaults-extra-file=$MYSQL_DEFAULTS")
 for i in {1..15}; do "${MYSQL[@]}" -e 'SELECT 1' >/dev/null 2>&1 && break; sleep 2; done
-"${MYSQL[@]}" -e 'SELECT 1' >/dev/null 2>&1 || die "MySQL'e root olarak bağlanılamadı. Root parolalıysa --mysql-defaults ile [client] user/password içeren bir dosya verin."
+"${MYSQL[@]}" -e 'SELECT 1' >/dev/null 2>&1 || die "$DB_SERVICE sunucusuna root olarak bağlanılamadı. Root parolalıysa --mysql-defaults ile [client] user/password içeren bir dosya verin."
 touch "$API_ENV"
 chown root:"$ORION_USER" "$API_ENV"
 chmod 0640 "$API_ENV"
 if [[ -z "$(env_get DATABASE_URL)" ]]; then
   DB_PASS=$(rand_hex 24)
+  # Sunucu TCP dinlemiyorsa (skip-networking) Unix soketi kullanılır; veritabanı ayarları değiştirilmez.
+  DB_PORT=$("${MYSQL[@]}" -N -e 'SELECT @@port')
+  DB_QUERY=''
+  if [[ "$("${MYSQL[@]}" -N -e 'SELECT @@skip_networking')" == 1 ]]; then
+    DB_QUERY="?socket=$("${MYSQL[@]}" -N -e 'SELECT @@socket')"
+  fi
   "${MYSQL[@]}" <<SQL
 CREATE DATABASE IF NOT EXISTS \`orion_panel\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS 'orion_panel'@'localhost' IDENTIFIED BY '$DB_PASS';
@@ -139,7 +153,7 @@ GRANT ALL PRIVILEGES ON \`orion_panel\`.* TO 'orion_panel'@'localhost';
 GRANT ALL PRIVILEGES ON \`orion_panel\`.* TO 'orion_panel'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
-  env_set DATABASE_URL "\"mysql://orion_panel:$DB_PASS@127.0.0.1:3306/orion_panel\"" "$API_ENV"
+  env_set DATABASE_URL "\"mysql://orion_panel:$DB_PASS@$([[ -n "$DB_QUERY" ]] && echo localhost || echo "127.0.0.1:$DB_PORT")/orion_panel$DB_QUERY\"" "$API_ENV"
   ok "orion_panel veritabanı ve kullanıcısı oluşturuldu"
 else
   ok "Mevcut veritabanı bağlantısı kullanılacak"
@@ -150,7 +164,15 @@ if [[ -z "$(env_get APP_SECRET)" || "$(env_get APP_SECRET)" == CHANGE_ME* ]]; th
 fi
 env_set NODE_ENV production "$API_ENV"
 env_default API_HOST 127.0.0.1 "$API_ENV"
-env_default API_PORT 4000 "$API_ENV"
+if [[ -n "$OPT_API_PORT" ]]; then env_set API_PORT "$OPT_API_PORT" "$API_ENV"; fi
+[[ -n "$(env_get API_PORT)" ]] || env_set API_PORT "$(free_port 4000 14000)" "$API_ENV"
+WEB_PORT=${OPT_WEB_PORT:-$(install_env_get WEB_PORT)}
+# install.env'i olmayan eski kurulumda çalışan servisin portu korunur.
+[[ -n "$WEB_PORT" ]] || WEB_PORT=$(sed -n 's/^Environment=PORT=//p' /etc/systemd/system/orion-web.service 2>/dev/null | head -n1 || true)
+[[ -n "$WEB_PORT" ]] || WEB_PORT=$(free_port 3000 13000)
+API_PORT=$(env_get API_PORT)
+[[ "$API_PORT" != "$WEB_PORT" ]] || die "API ve web portları aynı olamaz: $API_PORT"
+[[ "$API_PORT" == 4000 && "$WEB_PORT" == 3000 ]] || info "Panel iç portları: API $API_PORT, web $WEB_PORT"
 env_set AGENT_URL unix:///run/orion/agent.sock "$API_ENV"
 env_set AGENT_TOKEN_FILE "$AGENT_TOKEN" "$API_ENV"
 env_set COOKIE_SECURE true "$API_ENV"
@@ -220,40 +242,15 @@ HAS_IPV6=0
 if [[ -f "$NGINX_PANEL_CONF" ]] && ! grep -q "^$ORION_MARKER" "$NGINX_PANEL_CONF"; then
   die "$NGINX_PANEL_CONF Orion tarafından oluşturulmamış; üzerine yazılmayacak. Dosyayı taşıyıp tekrar deneyin."
 fi
-NGINX_BACKUP=''
-if [[ -f "$NGINX_PANEL_CONF" ]]; then
-  NGINX_BACKUP=$(mktemp)
-  cp -a "$NGINX_PANEL_CONF" "$NGINX_BACKUP"
-fi
-
-render_panel_conf() { # $1 listen, $2 server_name, $3 cert, $4 key, $5 http bloğu ekle (0/1)
-  local out
-  out=$(mktemp)
-  if [[ "$5" == 1 ]]; then
-    sed "s#__SERVER_NAME__#$2#g" "$ORION_CURRENT/deploy/nginx/orion-panel-http.conf" >>"$out"
-    echo >>"$out"
-  fi
-  sed -e "s#__LISTEN__#$1#g" -e "s#__SERVER_NAME__#$2#g" -e "s#__CERT__#$3#g" -e "s#__KEY__#$4#g" \
-    "$ORION_CURRENT/deploy/nginx/orion-panel.conf" >>"$out"
-  ((HAS_IPV6)) || sed -i '/listen \[::\]/d' "$out"
-  { echo "$ORION_MARKER — install.sh tarafından oluşturuldu."; cat "$out"; } >"$NGINX_PANEL_CONF"
-  rm -f "$out"
-  ln -sfn "$NGINX_PANEL_CONF" "$NGINX_PANEL_LINK"
-}
-
-apply_nginx() {
-  if nginx -t >/dev/null 2>&1; then
-    systemctl reload nginx
-    return 0
-  fi
-  nginx -t 2>&1 | tail -n 5 >&2 || true
-  if [[ -n "$NGINX_BACKUP" ]]; then cp -a "$NGINX_BACKUP" "$NGINX_PANEL_CONF"; else rm -f "$NGINX_PANEL_CONF" "$NGINX_PANEL_LINK"; fi
-  nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
-  return 1
-}
+backup_panel_conf
 
 PANEL_URL=''
 if [[ -n "$DOMAIN" ]]; then
+  # Panel adresi başka bir sitede tanımlıysa o siteyi gölgelememek için durulur.
+  TAKEN=$(nginx -T 2>/dev/null | awk -v d="$DOMAIN" -v own="orion-panel" '
+    /^# configuration file / {f=$4; sub(/:$/, "", f); next}
+    $1=="server_name" && f !~ own {for (i=2; i<=NF; i++) {n=$i; sub(/;$/, "", n); if (n==d) {print f; exit}}}' || true)
+  [[ -z "$TAKEN" ]] || die "$DOMAIN zaten $TAKEN dosyasında bir site olarak tanımlı. Panel için ayrı bir alt alan adı kullanın (ör. panel.${DOMAIN#*.})."
   CERT_DIR="/etc/letsencrypt/live/$DOMAIN"
   if [[ ! -s "$CERT_DIR/fullchain.pem" ]]; then
     # Sertifika alınana kadar mevcut panel yapılandırmasına dokunulmaz; ACME doğrulaması için
@@ -310,8 +307,8 @@ if [[ -z "$DOMAIN" ]]; then
   PANEL_URL="https://${PUBLIC_IP:-SUNUCU_IP}:$PANEL_PORT"
 fi
 [[ -n "$NGINX_BACKUP" ]] && rm -f "$NGINX_BACKUP"
-printf '# Orion Server Panel — install.sh panel adresi ayarları\nPANEL_DOMAIN=%s\nPANEL_EMAIL=%s\nPANEL_PORT=%s\n' \
-  "$REQUESTED_DOMAIN" "$EMAIL" "$PANEL_PORT" >"$INSTALL_ENV"
+printf '# Orion Server Panel — install.sh panel adresi ayarları\nPANEL_DOMAIN=%s\nPANEL_EMAIL=%s\nPANEL_PORT=%s\nWEB_PORT=%s\n' \
+  "$REQUESTED_DOMAIN" "$EMAIL" "$PANEL_PORT" "$WEB_PORT" >"$INSTALL_ENV"
 chmod 0600 "$INSTALL_ENV"
 ok "Panel adresi: $PANEL_URL"
 
@@ -368,7 +365,7 @@ REPORT="$ORION_ETC/install-report.txt"
   echo "Sürüm:            $(cat "$ORION_CURRENT/REVISION" 2>/dev/null) ($(basename "$(readlink -f "$ORION_CURRENT")"))"
   echo "Panel adresi:     $PANEL_URL"
   echo "Node.js:          $NODE_BIN ($("$NODE_BIN" -v))"
-  echo "Servisler:        orion-agent=$(systemctl is-active orion-agent) orion-api=$(systemctl is-active orion-api) orion-web=$(systemctl is-active orion-web) nginx=$(systemctl is-active nginx) mysql=$(systemctl is-active mysql)"
+  echo "Servisler:        orion-agent=$(systemctl is-active orion-agent) orion-api=$(systemctl is-active orion-api) orion-web=$(systemctl is-active orion-web) nginx=$(systemctl is-active nginx) $DB_SERVICE=$(systemctl is-active "$DB_SERVICE")"
   echo "Kod:              $ORION_CURRENT"
   echo "Ayarlar:          $ORION_ETC (api.env, agent.json, agent.token)"
   echo "Yedekler:         /var/backups/orion"
