@@ -34,6 +34,7 @@ server { listen 443 ssl; server_name main.example.com; location / { proxy_pass h
 	write("orion-managed", Marker+"\nserver { listen 80; server_name managed.example.com; root /x; }")
 
 	cfg := config.Default()
+	cfg.NginxAvailableDir = filepath.Join(t.TempDir(), "sites-available") // testin çalıştığı makinenin /etc/nginx dizini okunmasın
 	cfg.NginxEnabledDir = dir
 	m := NewManager(&cfg)
 	sites, err := m.ExternalSites()
