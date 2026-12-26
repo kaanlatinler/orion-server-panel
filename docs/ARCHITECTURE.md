@@ -142,3 +142,7 @@ Ayrıntı: `apps/api/prisma/schema.prisma`.
 | `/etc/orion/apps/` | root 0700 | Uygulama ortam değişkeni dosyaları (0600) |
 | `/var/backups/orion/` | root 0700 | Site/veritabanı yedekleri (`backups/`) ve güncelleme öncesi panel DB yedekleri |
 | `/var/log/orion/` | root:orion 0750 | Kurulum/güncelleme günlükleri |
+
+Panel farklı yollara elle kurulduysa `agent.json` içinde `installDir`, `configDir`, `dataDir` ve `panelServices`
+(ör. `["orion-panel-agent","orion-panel-api","orion-panel-web"]`) belirtilir; dosya yöneticisi ve servis korumaları
+bu değerleri izler. `install.sh`, `update.sh` ve `uninstall.sh` yalnızca yukarıdaki standart düzeni yönetir.

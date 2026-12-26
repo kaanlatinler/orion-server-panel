@@ -81,8 +81,7 @@ func (m *Manager) describeConf(t *ngxTree, f *ngxFile) NginxFile {
 
 // panelPort, yerel portu panelin kendi servisleri dinliyorsa true döner.
 func (m *Manager) panelPort(port int) bool {
-	s := listeningServicesCached()[port].Service
-	return s == "orion-web" || s == "orion-api"
+	return m.Cfg.IsPanelService(listeningServicesCached()[port].Service)
 }
 
 // NginxFiles, Nginx'in yüklediği ve etkin olmayan tüm yapılandırma dosyalarını listeler.
@@ -494,7 +493,7 @@ func (m *Manager) EditExternalSite(ctx context.Context, p SiteEdit) (ConfigChang
 		if st, err := os.Stat(root); err != nil || !st.IsDir() {
 			return ConfigChange{}, opErr("web kök dizini bulunamadı: %s", root)
 		}
-		if withinAny([]string{"/etc", "/root", "/proc", "/sys", "/dev", "/boot", "/opt/orion", "/var/lib/orion", "/var/backups"}, root) {
+		if withinAny(append([]string{"/etc", "/root", "/proc", "/sys", "/dev", "/boot", "/var/backups"}, m.panelDirs()...), root) {
 			return ConfigChange{}, opErr("%s web üzerinden yayınlanamaz", root)
 		}
 		n := 0

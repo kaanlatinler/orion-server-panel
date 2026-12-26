@@ -343,7 +343,7 @@ func (m *Manager) fillSite(site *ExternalSite, s *ngxServerRef, names []string, 
 					if d := ports[p].Dir; d != "" && d != "/" {
 						site.AppDir = d
 					}
-					if site.Service == "orion-web" || site.Service == "orion-api" {
+					if m.Cfg.IsPanelService(site.Service) {
 						site.Panel = true
 					}
 				}

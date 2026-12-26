@@ -78,7 +78,7 @@ function Loaded({
   const reapply = useSiteAction(() => api(`${path}/reapply`, { method: 'POST' }), 'Nginx yapılandırması yeniden oluşturuldu.');
   const remove = useSiteAction(
     () => api(path, { method: 'DELETE', body: { archiveFiles: archive } }),
-    archive ? 'Site silindi. Dosyalar /var/backups/orion/deleted altına arşivlendi.' : 'Site ve dosyaları silindi.',
+    archive ? 'Site silindi. Dosyalar sunucudaki arşiv dizinine taşındı.' : 'Site ve dosyaları silindi.',
     { deletes: site.id },
   );
   const scheme = site.certificate && site.sslStatus !== 'FAILED' && site.sslStatus !== 'NONE' ? 'https' : 'http';
@@ -180,7 +180,7 @@ function Loaded({
             <span>
               Site dosyalarını arşivle
               <span className="block text-xs text-muted-foreground">
-                Dosyalar silinmek yerine <span className="font-mono">/var/backups/orion/deleted</span> altına taşınır. İşaretlenmezse dosyalar kalıcı olarak silinir.
+                Dosyalar silinmek yerine yalnızca root'un erişebildiği arşiv dizinine taşınır. İşaretlenmezse dosyalar kalıcı olarak silinir.
               </span>
             </span>
           </label>

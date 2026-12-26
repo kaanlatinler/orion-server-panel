@@ -106,7 +106,7 @@ func RegisterServiceControl(r *Registry, d *Deps) {
 		}
 		args := []string{p.Action}
 		// Panelin kendi servisleri: istek yanıtlanabilsin diye beklemeden kuyruğa alınır.
-		selfService := p.Name == "orion-api" || p.Name == "orion-web"
+		selfService := d.Config.IsPanelService(p.Name)
 		if selfService {
 			args = append(args, "--no-block")
 		}

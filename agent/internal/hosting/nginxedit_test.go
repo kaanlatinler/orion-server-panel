@@ -242,3 +242,30 @@ func TestGuard(t *testing.T) {
 		}
 	}
 }
+
+// Farklı düzende kurulmuş panel (ör. /opt/orion-panel) aynı korumadan yararlanmalı.
+func TestGuardCustomLayout(t *testing.T) {
+	cfg := config.Default()
+	cfg.InstallDir, cfg.ConfigDir, cfg.DataDir = "/opt/orion-panel", "/etc/orion-panel", "/var/lib/orion-panel"
+	cfg.PanelServices = []string{"orion-panel-agent", "orion-panel-api", "orion-panel-web"}
+	m := NewManager(&cfg)
+	for _, p := range []string{"/etc/orion-panel/api.env", "/etc/orion-panel/secret.key", "/var/lib/orion-panel/uploads/x"} {
+		if m.guard(p, guardRead) == nil {
+			t.Errorf("%s okunamamalı", p)
+		}
+	}
+	for _, p := range []string{"/opt/orion-panel", "/opt/orion-panel/src/x", "/etc/orion-panel/agent.json", "/etc/systemd/system/orion-panel-agent.service", "/etc/systemd/system/orion-panel-api.service.d"} {
+		if m.guard(p, guardRemove) == nil {
+			t.Errorf("%s silinememeli", p)
+		}
+	}
+	// Bu düzende /opt/orion ve orion.service başka bir siteye ait olabilir.
+	for _, p := range []string{"/opt/orion/app/x", "/etc/systemd/system/orion.service"} {
+		if err := m.guard(p, guardWrite); err != nil {
+			t.Errorf("%s düzenlenebilmeli: %v", p, err)
+		}
+	}
+	if !cfg.ServiceCritical("orion-panel-api") || cfg.ServiceCritical("orion") {
+		t.Error("kritik servis listesi panelServices ile uyuşmuyor")
+	}
+}

@@ -40,7 +40,7 @@ export function BackupSettings() {
     <form onSubmit={form.handleSubmit((v) => save.mutate(v))} noValidate>
       <SettingsSection
         title="Yedekleme"
-        description="Yedekler sunucuda yalnızca root'un erişebildiği /var/backups/orion/backups dizininde tutulur."
+        description="Yedekler sunucuda yalnızca root'un erişebildiği yedek dizininde tutulur."
         footer={
           <Button type="submit" disabled={!form.formState.isDirty} loading={save.isPending}>
             Kaydet

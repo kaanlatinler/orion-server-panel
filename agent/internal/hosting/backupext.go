@@ -39,7 +39,7 @@ func (m *Manager) configParts() []ConfigPart {
 		{Name: "systemd", Label: "Servis tanımları", paths: []string{"/etc/systemd/system"}},
 		{Name: "cron", Label: "Zamanlanmış görevler", paths: []string{"/etc/crontab", "/etc/cron.d", "/etc/cron.daily", "/etc/cron.hourly", "/etc/cron.weekly", "/etc/cron.monthly", "/var/spool/cron"}},
 		{Name: "network", Label: "Ağ ve güvenlik duvarı", paths: []string{"/etc/ufw", "/etc/netplan", "/etc/hosts", "/etc/hostname", "/etc/fstab"}},
-		{Name: "orion", Label: "Panel ayarları", paths: []string{"/etc/orion"}},
+		{Name: "orion", Label: "Panel ayarları", paths: []string{m.Cfg.ConfigDir}},
 	}
 	for i := range parts {
 		var have []string

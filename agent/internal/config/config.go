@@ -35,6 +35,14 @@ type Config struct {
 	// Dev: geliştirme modu (TCP dinleme izni, yeniden başlatma devre dışı).
 	Dev bool `json:"dev"`
 
+	// Panelin kurulu olduğu yerler. Farklı bir düzende (ör. /opt/orion-panel) kurulmuş panelde
+	// doldurulur; dosya yöneticisi buraları korur ve ConfigDir içeriğini hiçbir zaman göstermez.
+	InstallDir string `json:"installDir"`
+	ConfigDir  string `json:"configDir"`
+	DataDir    string `json:"dataDir"`
+	// PanelServices: panelin kendi systemd servisleri (".service" eki olmadan).
+	PanelServices []string `json:"panelServices"`
+
 	// Hosting yolları (Faz 2).
 	SiteRoots         []string `json:"siteRoots"`
 	SiteUser          string   `json:"siteUser"`
@@ -85,6 +93,11 @@ func Default() Config {
 		ServicePatterns:  []string{`^php[0-9]\.[0-9]-fpm$`, `^pm2-[a-z0-9_-]{1,32}$`, `^orion-app-[a-z0-9-]{1,64}$`},
 		DiskPath:         "/",
 		AllowReboot:      true,
+
+		InstallDir:    "/opt/orion",
+		ConfigDir:     "/etc/orion",
+		DataDir:       "/var/lib/orion",
+		PanelServices: []string{"orion-agent", "orion-api", "orion-web"},
 
 		SiteRoots:         []string{"/var/www"},
 		SiteUser:          "www-data",
@@ -166,12 +179,15 @@ func (c *Config) validate() error {
 	default:
 		return fmt.Errorf("geçersiz listen adresi: %q (unix:///... veya tcp://127.0.0.1:PORT)", c.Listen)
 	}
-	for _, s := range c.Services {
+	if len(c.PanelServices) == 0 {
+		return errors.New("panelServices boş olamaz")
+	}
+	for _, s := range append(append([]string{}, c.Services...), c.PanelServices...) {
 		if !serviceNameRe.MatchString(s) {
 			return fmt.Errorf("geçersiz servis adı: %q", s)
 		}
 	}
-	for _, p := range append([]string{c.NginxAvailableDir, c.NginxEnabledDir, c.AcmeRoot, c.LetsEncryptDir, c.TrashDir, c.BackupDir, c.UploadDir, c.RuntimesDir, c.AppEnvDir, c.SystemdUnitDir, c.PHPDir, c.PHPRunDir}, c.SiteRoots...) {
+	for _, p := range append([]string{c.InstallDir, c.ConfigDir, c.DataDir, c.NginxAvailableDir, c.NginxEnabledDir, c.AcmeRoot, c.LetsEncryptDir, c.TrashDir, c.BackupDir, c.UploadDir, c.RuntimesDir, c.AppEnvDir, c.SystemdUnitDir, c.PHPDir, c.PHPRunDir}, c.SiteRoots...) {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p || p == "/" {
 			return fmt.Errorf("geçersiz yol (mutlak, temiz ve kök dışı olmalı): %q", p)
 		}
@@ -196,9 +212,19 @@ func (c *Config) validate() error {
 	return nil
 }
 
+// IsPanelService, servisin panelin kendisine ait olup olmadığını döndürür.
+func (c *Config) IsPanelService(name string) bool {
+	for _, s := range c.PanelServices {
+		if s == name {
+			return true
+		}
+	}
+	return false
+}
+
 // ServiceCritical, servisin durdurulması engellenen kritik bir servis olup olmadığını döndürür.
 func (c *Config) ServiceCritical(name string) bool {
-	if builtinCritical[name] {
+	if builtinCritical[name] || c.IsPanelService(name) {
 		return true
 	}
 	for _, s := range c.CriticalServices {

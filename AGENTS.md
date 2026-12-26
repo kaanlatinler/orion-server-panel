@@ -70,6 +70,7 @@ Geliştirme ortamı README'dedir. Kurulum: `sudo bash install.sh`, güncelleme: 
 - Sistem yolları ve hesaplar: `agent/internal/hosting/guard.go`, `mysql.go` ve `postgres.go` içindeki listeler. Daraltmayın; daraltmak gerekiyorsa testle gerekçelendirin.
 - `install.sh` mevcut sunucuda çalışır: kurulu paketleri, siteleri, veritabanı sunucusunu ve UFW'yi değiştirmez. Tekrar çalıştırılabilir kalmalıdır.
 - Agent yapılandırması katı çözülür. Yeni ayarı `agent.json`'a yazmayın, kodda varsayılan verin; yoksa eski sürüme dönüş bozulur.
+- Yol ve servis adını koda gömmeyin: `Config` içindeki `InstallDir`, `ConfigDir`, `DataDir`, `PanelServices` kullanılır (farklı düzende kurulu paneller `agent.json` ile değiştirir).
 - `orion-agent.service` içine `RestrictSUIDSGID` eklemeyin: systemd `openat2()` çağrısını kapatır ve dosya yöneticisi çalışmaz.
 - Docker kullanılmaz.
 

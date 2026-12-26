@@ -52,23 +52,23 @@ var pinnedPaths = []string{
 }
 
 func (m *Manager) panelDirs() []string {
-	base := "/opt/orion"
 	return []string{
-		base, "/etc/orion", "/var/lib/orion", "/var/log/orion", filepath.Dir(m.Cfg.BackupDir), filepath.Dir(m.Cfg.UploadDir), filepath.Dir(m.Cfg.AppEnvDir),
+		m.Cfg.InstallDir, m.Cfg.ConfigDir, m.Cfg.DataDir, filepath.Join("/var/log", filepath.Base(m.Cfg.DataDir)), filepath.Dir(m.Cfg.BackupDir), filepath.Dir(m.Cfg.UploadDir), filepath.Dir(m.Cfg.AppEnvDir),
 	}
 }
 
-func isPanelFile(p string) bool {
+func (m *Manager) isPanelFile(p string) bool {
 	dir, base := path.Split(p)
 	switch path.Clean(dir) {
 	case "/etc/systemd/system":
-		for _, u := range []string{"orion-agent.service", "orion-api.service", "orion-web.service"} {
+		for _, s := range m.Cfg.PanelServices {
+			u := s + ".service"
 			if base == u || base == u+".d" {
 				return true
 			}
 		}
 	case "/usr/local/bin", "/usr/local/sbin":
-		return base == "orion-doctor" || base == "orion-admin"
+		return base == "orion-doctor" || base == "orion-admin" || base == "orion-panel-admin"
 	}
 	return false
 }
@@ -87,12 +87,12 @@ func withinAny(dirs []string, p string) bool {
 }
 
 // isSecretPath, içeriği panelde hiçbir zaman gösterilmeyen dosyaları belirler.
-func isSecretPath(p string) bool {
+func (m *Manager) isSecretPath(p string) bool {
 	base := path.Base(p)
 	switch {
 	case strings.HasPrefix(p, "/etc/shadow"), strings.HasPrefix(p, "/etc/gshadow"):
 		return true
-	case within("/etc/orion", p) || within("/etc/ssl/private", p):
+	case within(m.Cfg.ConfigDir, p) || within("/etc/ssl/private", p):
 		return true
 	case within("/etc/ssh", p) && strings.HasPrefix(base, "ssh_host_") && !strings.HasSuffix(base, ".pub"):
 		return true
@@ -109,10 +109,10 @@ func isSecretPath(p string) bool {
 // guard, gerçek yol p üzerinde işleme izin verilip verilmediğini denetler.
 func (m *Manager) guard(p string, op guardOp) error {
 	if op == guardRead {
-		if isSecretPath(p) {
+		if m.isSecretPath(p) {
 			return opErr("%s gizli anahtar veya parola içerir; içeriği panelde gösterilmez", p)
 		}
-		if within("/var/lib/orion", p) || within(filepath.Dir(m.Cfg.UploadDir), p) || within(filepath.Dir(m.Cfg.AppEnvDir), p) {
+		if within(m.Cfg.DataDir, p) || within(filepath.Dir(m.Cfg.UploadDir), p) || within(filepath.Dir(m.Cfg.AppEnvDir), p) {
 			return opErr("%s panelin iç verisidir; içeriği gösterilmez", p)
 		}
 		return nil
@@ -120,7 +120,7 @@ func (m *Manager) guard(p string, op guardOp) error {
 	if p == "/" {
 		return opErr("kök dizin (/) değiştirilemez")
 	}
-	if withinAny(m.panelDirs(), p) || isPanelFile(p) {
+	if withinAny(m.panelDirs(), p) || m.isPanelFile(p) {
 		return opErr("%s panelin kendisine ait; panelden değiştirilemez", p)
 	}
 	if withinAny(virtualDirs, p) {
@@ -129,7 +129,7 @@ func (m *Manager) guard(p string, op guardOp) error {
 	if withinAny(frozenDirs, p) {
 		return opErr("%s korunan bir sistem dizinindedir; buradaki dosyalar paket yöneticisi veya ilgili servis tarafından yönetilir", p)
 	}
-	if contains(frozenFiles, p) || (isSecretPath(p) && op != guardCreate) {
+	if contains(frozenFiles, p) || (m.isSecretPath(p) && op != guardCreate) {
 		return opErr("%s kritik bir sistem dosyasıdır; panelden değiştirilemez", p)
 	}
 	if op == guardWrite || op == guardCreate {

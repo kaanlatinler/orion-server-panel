@@ -52,9 +52,9 @@ func secureSocket(path, group string, dev bool) error {
 	if err := os.Chown(path, 0, gid); err != nil {
 		return err
 	}
-	// systemd RuntimeDirectory (/run/orion) root:root 0750 oluşturulur; API kullanıcısının
+	// systemd RuntimeDirectory (ör. /run/orion) root:root 0750 oluşturulur; API kullanıcısının
 	// socket'e ulaşabilmesi için dizinin grubu da socket grubuna verilir.
-	if dir := filepath.Dir(path); filepath.Base(dir) == "orion" {
+	if dir := filepath.Dir(path); filepath.Dir(dir) == "/run" {
 		if err := os.Chown(dir, 0, gid); err != nil {
 			return err
 		}

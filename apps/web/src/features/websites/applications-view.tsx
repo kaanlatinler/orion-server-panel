@@ -166,7 +166,7 @@ function RuntimesCard() {
         <div className="space-y-1">
           <CardTitle>Çalışma ortamları</CardTitle>
           <CardDescription>
-            Panel tarafından kurulan Node.js sürümleri <span className="font-mono">/opt/orion/runtimes</span> altında tutulur ve nodejs.org'un yayınladığı SHA-256 özetiyle
+            Panel tarafından kurulan Node.js sürümleri panelin kurulum dizininde tutulur ve nodejs.org'un yayınladığı SHA-256 özetiyle
             doğrulanır. Python sürümleri sistemden algılanır.
           </CardDescription>
         </div>
