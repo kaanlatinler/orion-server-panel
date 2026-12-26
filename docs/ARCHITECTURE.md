@@ -20,14 +20,14 @@ Orion, tek bir VDS üzerinde çalışan, tek yöneticili bir sunucu ve hosting k
           └──┬────┬──┘   └────────────┘
              │    │ Prisma
              │  ┌─▼────────┐
-             │  │ MySQL 8  │  orion_panel veritabanı
+             │  │ MySQL    │  orion_panel veritabanı
              │  └──────────┘
              │ HTTP / Unix socket  (/run/orion/agent.sock, 0660 root:orion)
         ┌────▼──────────────┐
         │ Orion Agent (Go)  │  root olarak çalışır, YALNIZCA allowlist işlemler
         └───────────────────┘
              │ exec (sabit argüman dizisi, shell yok)
-     systemctl · nginx -t · certbot · mysql · /proc · dosya sistemi (site kökleri)
+     systemctl · nginx -t · certbot · mysql · psql · /proc · dosya sistemi
 ```
 
 | Bileşen | Dizin | Çalışan kullanıcı | Görev |
@@ -35,7 +35,9 @@ Orion, tek bir VDS üzerinde çalışan, tek yöneticili bir sunucu ve hosting k
 | **Web** | `apps/web` | `orion` | Next.js App Router arayüzü. Hiçbir sırrı tutmaz, yalnızca `/api` ile konuşur. |
 | **API** | `apps/api` | `orion` | Kimlik doğrulama, yetki, iş kuralları, veritabanı, audit log, Agent istemcisi. Root yetkisi yoktur. |
 | **Agent** | `agent` | `root` | Ayrıcalıklı işlemleri yapan tek süreç. Yalnızca adı ve şeması tanımlı işlemleri kabul eder. |
-| **Kurulum** | `deploy` | — | `install.sh`, `update.sh`, systemd ve nginx şablonları. |
+| **Kurulum** | `deploy` | — | `install.sh`, `update.sh`, `uninstall.sh`, systemd ve nginx şablonları. |
+
+API ve web portları (4000/3000) varsayılandır; kurulumda doluysa başka port seçilir (`API_PORT` → `/etc/orion/api.env`, `WEB_PORT` → `/etc/orion/install.env`).
 
 ## 2. Güvenlik modeli
 
@@ -68,7 +70,7 @@ Orion, tek bir VDS üzerinde çalışan, tek yöneticili bir sunucu ve hosting k
 ### 2.4 Nginx ve SSL işlemleri (Faz 2)
 - API agent'a ham yapılandırma göndermez; `SiteSpec` (ad, server_name listesi, kök dizin, document root, ssl/forceHttps/hsts) gönderir. Agent her alanı yeniden doğrular (hostname regex, dizinin `siteRoots` altında olması, sembolik bağlantı ile dışarı kaçış kontrolü).
 - Yapılandırma Go `text/template` ile üretilir, atomik yazılır (`*.tmp` + rename), `sites-enabled` altına link verilir, `nginx -t` çalıştırılır; başarısızsa önceki dosya/link geri yüklenir ve hata API'ye döner.
-- Agent yalnızca ilk satırında Orion işaretçisi olan dosyaları değiştirir/siler; kurulu diğer siteler etkilenmez.
+- Panelin kendi siteleri ilk satırında Orion işaretçisi taşır ve şablondan üretilir. Panel dışı dosyalar asla yeniden üretilmez, yalnızca ilgili satırları düzenlenir (bkz. 2.9).
 - SSL: ACME webroot `/var/www/letsencrypt`. Agent ön kontrolde bir doğrulama dosyası yazar, DNS'i (1.1.1.1, 8.8.8.8, sistem çözümleyici) ve HTTP erişimini test eder. Certbot `certonly --webroot --non-interactive` ile, sabit argüman listesiyle çağrılır; kullanıcı girdisi shell'e gitmez.
 - Silinen sitelerin dosyaları varsayılan olarak `/var/backups/orion/deleted/<ad>-<zaman>` altına taşınır.
 
@@ -83,7 +85,7 @@ Orion, tek bir VDS üzerinde çalışan, tek yöneticili bir sunucu ve hosting k
 
 ### 2.6 Yönetim araçları (Faz 4)
 - **Dosya yöneticisi**: Agent her istek için `orion-agent __orion_fs <kök>` yardımcısını site kullanıcısıyla başlatır; istek stdin'den JSON olarak gelir. Yardımcı Go 1.24 `os.OpenRoot` ile site köküne hapsedilir: `..`, mutlak yol ve kök dışına çıkan sembolik bağlantılar çekirdek düzeyinde reddedilir. Yazmalar geçici dosya + `renameat2` ile atomiktir. İndirme, agent'ın açtığı ve API kullanıcısına ait geçici dosyaya fd 3 üzerinden yazılır; API dosyayı akıtıp siler.
-- **MySQL**: Agent `mysql` istemcisini root olarak (auth_socket veya `mysqlDefaultsFile`) çalıştırır; SQL stdin'den verilir, shell yoktur. Tanımlayıcılar regex ile doğrulanır, parolalar `NO_BACKSLASH_ESCAPES` altında tırnaklanır. Sistem veritabanları/kullanıcıları ve yapılandırmadaki korumalı adlar değiştirilemez. İçe aktarma, yalnızca hedef veritabanında yetkili geçici bir `orion_tmp_*` kullanıcısıyla yapılır ve sonra silinir; böylece SQL dosyası kullanıcı oluşturamaz veya başka veritabanına yazamaz. API yalnızca kendi kayıtlarındaki (ManagedDatabase / DatabaseUser) veritabanlarını yönetir.
+- **MySQL**: Agent `mysql` istemcisini root olarak (auth_socket veya `mysqlDefaultsFile`) çalıştırır; SQL stdin'den verilir, shell yoktur. Tanımlayıcılar regex ile doğrulanır, parolalar `NO_BACKSLASH_ESCAPES` altında tırnaklanır. Sistem veritabanları/kullanıcıları ve yapılandırmadaki korumalı adlar değiştirilemez. İçe aktarma, yalnızca hedef veritabanında yetkili geçici bir `orion_tmp_*` kullanıcısıyla yapılır ve sonra silinir; böylece SQL dosyası kullanıcı oluşturamaz veya başka veritabanına yazamaz. Dosya görünüm veya tetikleyici içeriyorsa hesap silinmez, kilitlenir (bunların sahibi odur). Dökümdeki başka kullanıcılara ait `DEFINER` ve `OWNER TO` satırları akışta ayıklanır (`sqlfilter.go`).
 - **Servisler**: `service.action` yalnızca allowlist'teki servislerde `start|stop|restart|reload` kabul eder. `criticalServices` durdurulamaz. Nginx (`nginx -t`), SSH (`sshd -t`) ve PHP-FPM (`php-fpmX.Y -t`) yeniden başlatılmadan önce test edilir; başarısızsa işlem yapılmaz. Panelin kendi servisleri `--no-block` ile yeniden başlatılır.
 - **Loglar**: Site logları agent tarafından sabit bir yoldan (`<kök>/logs/{access,error,php-error}.log`) `O_NOFOLLOW` ile okunur; istemci dosya yolu gönderemez, yalnızca anahtar seçer. Geçmiş okumada en fazla son 16 MB taranır; canlı takip `offset` + `inode` ile yalnızca yeni baytları alır, dosya döndürülürse baştan okur. systemd günlükleri `journalctl -o json` ile okunur; arama ve seviye filtresi agent içinde düz metin olarak uygulanır (kullanıcı girdisi desen olarak verilmez), canlı takip journal cursor'u ile yapılır.
 
@@ -102,18 +104,29 @@ Orion, tek bir VDS üzerinde çalışan, tek yöneticili bir sunucu ve hosting k
 - UFW yalnızca açıkça istenirse etkinleştirilir; etkinleştirmeden önce `sshd -T` ve mevcut SSH bağlantısından okunan portlara izin verilir.
 - `orion-doctor` kurulumu değiştirmeden servis, soket izinleri, API/DB, HTTPS, sertifika süresi, dosya izinleri ve disk doluluğunu kontrol eder.
 
+### 2.9 Mevcut kaynakların yönetimi
+- **Kaynak doğrulama sunucudur**: Panel dışı siteler, sertifikalar, veritabanları ve bulunan yedekler panel veritabanına kopyalanmaz; her istekte sunucudan okunur. Elle yapılan değişiklikler bu yüzden hemen görünür.
+- **Nginx** (`nginxconf.go`, `external.go`, `nginxedit.go`, `sslext.go`): Dosyalar konum bilgisi korunarak ayrıştırılır, `include` izlenir. Düzenleme yalnızca hedef yönergenin bayt aralığını değiştirir. Akış: yedek (`confbackup.go`) → atomik yazma → `nginx -t` → reload; test başarısızsa bütün dosyalar geri konur. Editörden yazmada istemcinin gördüğü SHA-256 değişmişse kayıt reddedilir.
+- **SSL**: ACME konumu 80 portundaki bloğa eklenir. Blok `return 301` ile yönlendiriyorsa Let's Encrypt yönlendirmeyi izlediği için konum 443 bloğuna eklenir.
+- **Yapılandırma geçmişi**: `/var/backups/orion/config/<id>` altında içerik, sahip ve izinlerle saklanır.
+- **Dosya yöneticisi** (`rootfs_linux.go`): Yollar `openat2` ile dosya tanıtıcısına çözülür, işlemler o tanıtıcı üzerinden yapılır; denetimle işlem arasında bağlantı değiştirilerek kaçılamaz. `guard.go` korunan yolları ve gizli içeriği tanımlar. Silme varsayılan olarak çöp kutusuna taşır.
+- **PostgreSQL** (`postgres.go`): `postgres` sistem kullanıcısıyla soket üzerinden. İçe aktarma `nobody` kullanıcısı ve geçici bir rolle, tek işlemde (transaction). Geri yükleme önce yan bir veritabanına yapılır, başarılıysa adlar değiştirilir.
+- **Bulunan yedekler** (`backupext.go`): Bilinen dizinler sınırlı derinlikte taranır. Geri yüklemeden önce arşiv baştan sona okunur; mutlak yol ve `..` içeren arşivler reddedilir.
+
 ## 3. API standartları
 - Önek: `/api/v1`.
 - Hata formatı:
   ```json
   { "error": { "code": "VALIDATION_ERROR", "message": "İnsan okunur Türkçe mesaj", "details": [...] }, "requestId": "..." }
   ```
-- Doğrulama: Zod şemaları (`ZodValidationPipe`).
+- Doğrulama: `parseBody(şema, girdi)` ile Zod şemaları (`strict`).
+- Uç nokta listesi: [API.md](API.md).
 - Canlı metrikler: Server-Sent Events (`GET /api/v1/system/metrics/stream`).
 
 ## 4. Veri modeli (özet)
-`users`, `sessions`, `audit_logs`, `settings`, `domains`, `subdomains`, `websites`,
-`applications`, `databases`, `database_users`, `certificates`, `backups`, `deployments`, `jobs`.
+`users`, `sessions`, `audit_logs`, `settings`, `domains`, `subdomains`, `websites`, `applications`,
+`git_sources`, `deployments`, `certificates`, `backups`, `restores`. `managed_databases`, `database_users` ve
+`database_grants` yalnızca panelden oluşturulanların kaydıdır; listeler veritabanı sunucusundan okunur.
 Ayrıntı: `apps/api/prisma/schema.prisma`.
 
 ## 5. Dosya sistemi düzeni (production)
@@ -129,11 +142,3 @@ Ayrıntı: `apps/api/prisma/schema.prisma`.
 | `/etc/orion/apps/` | root 0700 | Uygulama ortam değişkeni dosyaları (0600) |
 | `/var/backups/orion/` | root 0700 | Site/veritabanı yedekleri (`backups/`) ve güncelleme öncesi panel DB yedekleri |
 | `/var/log/orion/` | root:orion 0750 | Kurulum/güncelleme günlükleri |
-
-## 6. Fazlar
-1. **Altyapı** — mimari, şema, kimlik doğrulama, Agent, dashboard. ✅
-2. **Domain / subdomain / Nginx / SSL** ✅
-3. **Website yayınlama** (static, PHP, Node.js, Python, Git) ✅
-4. **File / Database / Service / Log yöneticileri** ✅
-5. **Yedekleme, geri yükleme, audit, güvenlik testleri** ✅
-6. **Kurulum / güncelleme scriptleri, sağlık kontrolü, production testleri** ✅

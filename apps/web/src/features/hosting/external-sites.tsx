@@ -91,7 +91,7 @@ export function ExternalSites({ only, title = 'Sunucuda bulunan siteler' }: { on
   const close = () => setAction(null);
 
   return (
-    <Card className="mt-6 overflow-hidden">
+    <Card className="my-6 overflow-hidden">
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>

@@ -183,7 +183,7 @@ export function BackupsView() {
                           <TD>
                             <StatusBadge status={b.status} active="Alınıyor" />
                           </TD>
-                          <TD className="text-right font-mono text-xs">{b.sizeBytes !== null ? formatBytes(b.sizeBytes) : '—'}</TD>
+                          <TD className="whitespace-nowrap text-right font-mono text-xs">{b.sizeBytes !== null ? formatBytes(b.sizeBytes) : '—'}</TD>
                           <TD className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(b.createdAt)}</TD>
                           <TD className="text-right">
                             <DropdownMenu>

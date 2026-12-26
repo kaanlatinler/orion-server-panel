@@ -133,6 +133,13 @@ install_packages() {
     # needrestart, paket kurulumundan sonra çalışan servisleri kendiliğinden yeniden başlatmasın.
     export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1
     run_quiet apt-get update -q
+    # IPv6'sı kapalı çekirdekte paketin örnek sitesindeki "listen [::]:80" yüzünden Nginx başlamaz ve
+    # kurulumu yarım kalır. Yalnızca Nginx bu adımda ilk kez kuruluyorsa o satır kaldırılıp tamamlanır.
+    if [[ ! -s /proc/net/if_inet6 && "$(dpkg-query -W -f='${db:Status-Status}' nginx 2>/dev/null)" != installed && " ${missing[*]} " == *" nginx "* ]]; then
+      apt-get install -y -q --no-install-recommends nginx >/dev/null 2>&1 || true
+      [[ ! -f /etc/nginx/sites-available/default ]] || sed -i '/^\s*listen \[::\]:80/d' /etc/nginx/sites-available/default
+      run_quiet dpkg --configure -a
+    fi
     run_quiet apt-get install -y -q --no-install-recommends "${missing[@]}"
   fi
   ok "Sistem paketleri hazır"

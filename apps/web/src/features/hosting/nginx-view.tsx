@@ -81,7 +81,7 @@ export function NginxView() {
                   {files.data.map((f) => (
                     <TR key={f.path}>
                       <TD>
-                        <button type="button" className="font-mono text-xs hover:underline" onClick={() => setEdit(f.path)}>
+                        <button type="button" className="text-left font-mono text-xs hover:underline" onClick={() => setEdit(f.path)}>
                           {f.path}
                         </button>
                         {f.error && <div className="max-w-md text-xs text-danger">{f.error}</div>}
@@ -91,7 +91,7 @@ export function NginxView() {
                       </TD>
                       <TD>{f.enabled ? <Badge tone="success">Etkin</Badge> : <Badge>Devre dışı</Badge>}</TD>
                       <TD className="text-xs text-muted-foreground">{OWNER_LABEL[f.owner]}</TD>
-                      <TD className="text-right text-xs text-muted-foreground">{formatBytes(f.size)}</TD>
+                      <TD className="whitespace-nowrap text-right text-xs text-muted-foreground">{formatBytes(f.size)}</TD>
                       <TD className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(f.modTime)}</TD>
                       <TD>
                         <DropdownMenu>

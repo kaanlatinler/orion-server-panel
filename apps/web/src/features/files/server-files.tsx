@@ -218,7 +218,7 @@ function Browser({ dir, go }: { dir: string; go: (p: string) => void }) {
       </div>
       <div className="flex flex-wrap items-center gap-3 border-b px-3 py-1.5">
         <Search className="size-4 text-muted-foreground" />
-        <Input className="h-7 max-w-xs flex-1 border-0 px-0 shadow-none focus-visible:ring-0" placeholder="Ada göre ara" aria-label="Dosya ara" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <Input className="h-7 min-w-40 max-w-xs flex-1 border-0 px-0 shadow-none focus-visible:ring-0" placeholder="Ada göre ara" aria-label="Dosya ara" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Checkbox checked={deep} onChange={(e) => setDeep(e.target.checked)} />
           Alt klasörlerde de ara
@@ -312,9 +312,9 @@ function Browser({ dir, go }: { dir: string; go: (p: string) => void }) {
               </TH>
               {sortHead('name', 'Ad')}
               {sortHead('size', 'Boyut', 'w-24')}
-              <TH className="w-40">İzinler</TH>
-              <TH className="w-40">Sahip</TH>
-              {sortHead('modTime', 'Değiştirilme', 'w-40')}
+              <TH className="w-40 max-md:hidden">İzinler</TH>
+              <TH className="w-40 max-md:hidden">Sahip</TH>
+              {sortHead('modTime', 'Değiştirilme', 'w-40 max-lg:hidden')}
               <TH className="w-10" />
             </TR>
           </THead>
@@ -358,13 +358,13 @@ function Browser({ dir, go }: { dir: string; go: (p: string) => void }) {
                     </button>
                   </TD>
                   <TD className="text-xs text-muted-foreground">{e.type === 'file' ? formatBytes(e.size) : '—'}</TD>
-                  <TD className="font-mono text-xs text-muted-foreground">
+                  <TD className="font-mono text-xs text-muted-foreground max-md:hidden">
                     {e.mode} <span className="opacity-60">{e.octal}</span>
                   </TD>
-                  <TD className="truncate text-xs text-muted-foreground">
+                  <TD className="truncate text-xs text-muted-foreground max-md:hidden">
                     {e.owner}:{e.group}
                   </TD>
-                  <TD className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(e.modTime)}</TD>
+                  <TD className="whitespace-nowrap text-xs text-muted-foreground max-lg:hidden">{formatDateTime(e.modTime)}</TD>
                   <TD>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>

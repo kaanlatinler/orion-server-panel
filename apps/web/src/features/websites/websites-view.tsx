@@ -34,6 +34,8 @@ export function WebsitesView({ initialCreate, preselect }: { initialCreate?: boo
       />
       {list.isError && <ErrorState message={errorMessage(list.error)} onRetry={() => void list.refetch()} />}
       {list.isPending && <Skeleton className="h-64 w-full" />}
+      {/* Panelde kayıt yokken önce sunucuda bulunanlar gösterilir. */}
+      {list.data?.length === 0 && <ExternalSites />}
       {list.data && list.data.length === 0 && (
         <Card>
           <EmptyState
@@ -107,7 +109,7 @@ export function WebsitesView({ initialCreate, preselect }: { initialCreate?: boo
           </Table>
         </Card>
       )}
-      <ExternalSites />
+      {list.data?.length !== 0 && <ExternalSites />}
       <CreateWebsiteDialog open={creating} onOpenChange={setCreating} preselect={preselect} />
     </PageContainer>
   );

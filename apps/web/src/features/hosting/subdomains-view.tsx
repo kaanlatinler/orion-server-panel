@@ -34,6 +34,8 @@ export function SubdomainsView() {
       />
       {subs.isError && <ErrorState message={errorMessage(subs.error)} onRetry={() => void subs.refetch()} />}
       {subs.isPending && <Skeleton className="h-64 w-full" />}
+      {/* Panelde kayıt yokken önce sunucuda bulunanlar gösterilir. */}
+      {subs.data?.length === 0 && <ExternalSites only="subdomains" title="Sunucuda bulunan alt alan adları" />}
       {subs.data && subs.data.length === 0 && (
         <Card>
           <EmptyState
@@ -63,7 +65,7 @@ export function SubdomainsView() {
           <SubdomainTable items={subs.data} showDomain />
         </Card>
       )}
-      <ExternalSites only="subdomains" title="Sunucuda bulunan alt alan adları" />
+      {subs.data?.length !== 0 && <ExternalSites only="subdomains" title="Sunucuda bulunan alt alan adları" />}
       <AddSubdomainDialog open={adding} onOpenChange={setAdding} />
     </PageContainer>
   );

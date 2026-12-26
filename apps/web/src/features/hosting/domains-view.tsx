@@ -39,6 +39,8 @@ export function DomainsView({ initialAdd = false }: { initialAdd?: boolean }) {
       />
       {domains.isError && <ErrorState message={errorMessage(domains.error)} onRetry={() => void domains.refetch()} />}
       {domains.isPending && <Skeleton className="h-64 w-full" />}
+      {/* Panelde kayıt yokken önce sunucuda bulunanlar gösterilir. */}
+      {domains.data?.length === 0 && <ExternalSites only="domains" title="Sunucuda bulunan alan adları" />}
       {domains.data && domains.data.length === 0 && (
         <Card>
           <EmptyState
@@ -114,7 +116,7 @@ export function DomainsView({ initialAdd = false }: { initialAdd?: boolean }) {
           </Table>
         </Card>
       )}
-      <ExternalSites only="domains" title="Sunucuda bulunan alan adları" />
+      {domains.data?.length !== 0 && <ExternalSites only="domains" title="Sunucuda bulunan alan adları" />}
       <AddDomainDialog open={adding} onOpenChange={setAdding} />
     </PageContainer>
   );

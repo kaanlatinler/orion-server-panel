@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -568,15 +569,16 @@ func (m *Manager) releaseImportUser(user, acc string) {
 
 // importReader, SQL akışını yalnızca hedef veritabanında yetkili geçici bir kullanıcıyla çalıştırır.
 func (m *Manager) importReader(ctx context.Context, name string, r io.Reader) error {
-	rb := make([]byte, 9)
-	_, _ = rand.Read(rb)
-	tmpUser := "orion_tmp_" + hex.EncodeToString(rb)[:12]
+	// Hesap adı veritabanından türetilir: içe aktarılan görünümler için kilitli kalan hesap
+	// her içe aktarmada çoğalmaz, yeniden kullanılır.
+	sum := sha256.Sum256([]byte(name))
+	tmpUser := "orion_tmp_" + hex.EncodeToString(sum[:])[:12]
 	pb := make([]byte, 24)
 	_, _ = rand.Read(pb)
 	tmpPass := hex.EncodeToString(pb)
 	acc := account(tmpUser, "localhost")
 	r = portableSQL(r, "mysql")
-	if _, err := m.sql(ctx, fmt.Sprintf("CREATE USER %s IDENTIFIED BY %s;\nGRANT ALL PRIVILEGES ON %s.* TO %s;", acc, sqlString(tmpPass), ident(name), acc)); err != nil {
+	if _, err := m.sql(ctx, fmt.Sprintf("CREATE USER IF NOT EXISTS %s;\nALTER USER %s IDENTIFIED BY %s ACCOUNT UNLOCK;\nGRANT ALL PRIVILEGES ON %s.* TO %s;", acc, acc, sqlString(tmpPass), ident(name), acc)); err != nil {
 		return err
 	}
 	defer func() { m.releaseImportUser(tmpUser, acc) }()
