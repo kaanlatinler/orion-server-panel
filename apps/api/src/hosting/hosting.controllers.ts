@@ -4,6 +4,7 @@ import { ClientIp, CurrentAuth, RequireReauth } from '../common/decorators';
 import type { AuthContext } from '../common/types';
 import { parseBody } from '../common/zod';
 import { DomainsService } from './domains.service';
+import { ExternalSitesService } from './external-sites.service';
 import { ServerAddressService } from './server-address.service';
 import { SiteKind, SitesService } from './sites.service';
 import { SslService } from './ssl.service';
@@ -31,11 +32,20 @@ const autoRenewSchema = z.object({ autoRenew: z.boolean() });
 
 @Controller('hosting')
 export class HostingController {
-  constructor(private readonly addresses: ServerAddressService) {}
+  constructor(
+    private readonly addresses: ServerAddressService,
+    private readonly external: ExternalSitesService,
+  ) {}
 
   @Get('addresses')
   addressesInfo() {
     return this.addresses.get();
+  }
+
+  /** Panel dışında kurulmuş, panelin yönetmediği siteler (salt okunur). */
+  @Get('external-sites')
+  async externalSites() {
+    return { items: await this.external.list() };
   }
 }
 

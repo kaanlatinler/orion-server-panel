@@ -312,3 +312,20 @@ export interface BackupSettings {
   includeSites: boolean;
   includeDatabases: boolean;
 }
+
+/** Panel dışında kurulmuş site (salt okunur). */
+export interface ExternalSiteItem {
+  hostname: string;
+  aliases: string[];
+  configFile: string;
+  https: boolean;
+  kind: 'proxy' | 'static' | 'redirect';
+  upstream?: string;
+  root?: string;
+  port?: number;
+  service?: string;
+  certNames: string[];
+  certNotAfter?: string;
+  serviceState: string | null;
+  certDaysLeft: number | null;
+}

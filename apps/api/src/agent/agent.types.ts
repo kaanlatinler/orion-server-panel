@@ -269,6 +269,21 @@ export interface DbOverview {
   grants: DbGrantInfo[];
 }
 
+/** Panel dışında (elle) kurulmuş Nginx sitesi — salt okunur. */
+export interface ExternalSite {
+  hostname: string;
+  aliases: string[];
+  configFile: string;
+  https: boolean;
+  kind: 'proxy' | 'static' | 'redirect';
+  upstream?: string;
+  root?: string;
+  port?: number;
+  service?: string;
+  certNames: string[];
+  certNotAfter?: string;
+}
+
 export interface AgentOps {
   ping: { params: Record<string, never>; result: { version: string; platform: string; capabilities: string[] } };
   'system.info': { params: Record<string, never>; result: SystemInfo };
@@ -293,6 +308,7 @@ export interface AgentOps {
     params: LogQuery & { name: string; rootPath: string; file: SiteLogFile; offset?: number; inode?: number };
     result: SiteLogResult;
   };
+  'site.external.list': { params: Record<string, never>; result: ExternalSite[] };
   'site.apply': { params: SiteSpec; result: { configPath: string; changed: boolean } };
   'site.remove': { params: { name: string; rootPath: string; archiveFiles: boolean }; result: { archivedTo?: string } };
   'ssl.info': { params: { name: string }; result: CertInfo };

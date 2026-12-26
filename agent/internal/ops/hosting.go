@@ -59,6 +59,12 @@ func RegisterHosting(r *Registry, m *hosting.Manager) {
 		}
 		return wrap(m.Remove(ctx, p.Name, p.RootPath, p.ArchiveFiles))
 	})
+	Register(r, "site.external.list", func(ctx context.Context, p Empty) ([]hosting.ExternalSite, error) {
+		if err := linuxOnly(); err != nil {
+			return nil, err
+		}
+		return wrap(m.ExternalSites())
+	})
 	Register(r, "ssl.info", func(ctx context.Context, p certNameParams) (hosting.CertInfo, error) {
 		return wrap(m.CertInfo(p.Name))
 	})

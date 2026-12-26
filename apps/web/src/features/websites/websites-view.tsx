@@ -12,6 +12,7 @@ import { errorMessage } from '@/lib/api';
 import { SiteStatusBadge } from '../hosting/badges';
 import { formatDateTime } from '../hosting/format';
 import { CreateWebsiteDialog } from './create-website-dialog';
+import { ExternalSites } from './external-sites';
 import { AppStatusBadge, TYPE_INFO } from './labels';
 import { useWebsites } from './queries';
 
@@ -106,6 +107,7 @@ export function WebsitesView({ initialCreate, preselect }: { initialCreate?: boo
           </Table>
         </Card>
       )}
+      <ExternalSites />
       <CreateWebsiteDialog open={creating} onOpenChange={setCreating} preselect={preselect} />
     </PageContainer>
   );
